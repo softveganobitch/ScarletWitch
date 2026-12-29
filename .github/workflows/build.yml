@@ -5,6 +5,9 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: magia-do-caos-0.1.0
     steps:
       - uses: actions/checkout@v4
 
@@ -21,4 +24,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: caosmod
-          path: build/libs/*.jar
+          path: magia-do-caos-0.1.0/build/libs/*.jar
