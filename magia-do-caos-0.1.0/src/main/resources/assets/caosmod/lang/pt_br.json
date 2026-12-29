@@ -1,0 +1,16 @@
+{
+ "item.caosmod.reliquia": "Relíquia do Caos",
+ "key.categories.caosmod": "Magia do Caos",
+ "key.caosmod.usar": "Usar poder",
+ "key.caosmod.trocar": "Trocar poder",
+ "caosmod.rajada": "Rajada do Caos",
+ "caosmod.telecinese": "Telecinese",
+ "caosmod.despertou": "A magia do caos despertou em você.",
+ "caosmod.ja_desperto": "Sua magia já despertou.",
+ "caosmod.sem_energia": "Energia do caos insuficiente.",
+ "caosmod.forte_demais": "Isso é forte demais para você.",
+ "caosmod.desafio": "Desafio concluído!",
+ "caosmod.subiu": "Você alcançou o nível %s.",
+ "caosmod.hud": "Nível %s  XP %s/%s",
+ "caosmod.status": "Nível %s | XP %s/%s | Energia %s/%s"
+}

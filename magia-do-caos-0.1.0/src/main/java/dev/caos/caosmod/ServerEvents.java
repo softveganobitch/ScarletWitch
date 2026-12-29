@@ -1,0 +1,82 @@
+package dev.caos.caosmod;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.monster.Evoker;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+@EventBusSubscriber(modid = CaosMod.ID)
+public class ServerEvents {
+    @SubscribeEvent
+    static void tick(PlayerTickEvent.Post e) {
+        if (e.getEntity() instanceof ServerPlayer p) Powers.tick(p);
+    }
+
+    @SubscribeEvent
+    static void logout(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
+    }
+
+    @SubscribeEvent
+    static void death(LivingDeathEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
+        if (e.getEntity() instanceof Evoker && e.getSource().getEntity() instanceof ServerPlayer p) {
+            Progression.completeChallenge(p);
+        }
+    }
+
+    private interface Change {
+        void apply(ServerPlayer player, ChaosData data);
+    }
+
+    private static int run(CommandContext<CommandSourceStack> c, Change change) throws CommandSyntaxException {
+        ServerPlayer p = c.getSource().getPlayerOrException();
+        ChaosData d = p.getData(CaosMod.DATA);
+        change.apply(p, d);
+        Net.sync(p);
+        c.getSource().sendSuccess(() -> Component.translatable("caosmod.status",
+                d.level, d.xp, d.xpNeeded(), d.energy, d.maxEnergy()), false);
+        return 1;
+    }
+
+    @SubscribeEvent
+    static void commands(RegisterCommandsEvent e) {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("caos")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.literal("status").executes(c -> run(c, (p, d) -> {})))
+                .then(Commands.literal("nivel")
+                        .then(Commands.argument("n", IntegerArgumentType.integer(0, ChaosData.MAX_LEVEL))
+                                .executes(c -> run(c, (p, d) -> {
+                                    Powers.forget(p);
+                                    d.setLevel(IntegerArgumentType.getInteger(c, "n"));
+                                }))))
+                .then(Commands.literal("xp")
+                        .then(Commands.argument("n", IntegerArgumentType.integer(1))
+                                .executes(c -> run(c, (p, d) ->
+                                        Progression.addXp(p, IntegerArgumentType.getInteger(c, "n"))))))
+                .then(Commands.literal("desafio")
+                        .executes(c -> run(c, (p, d) -> Progression.completeChallenge(p))))
+                .then(Commands.literal("energia")
+                        .executes(c -> run(c, (p, d) -> d.energy = d.maxEnergy())))
+                .then(Commands.literal("liberar")
+                        .executes(c -> run(c, (p, d) -> d.setLevel(ChaosData.MAX_LEVEL))))
+                .then(Commands.literal("reset")
+                        .executes(c -> run(c, (p, d) -> {
+                            Powers.forget(p);
+                            d.setLevel(0);
+                            d.power = 0;
+                        })));
+        e.getDispatcher().register(root);
+    }
+}
