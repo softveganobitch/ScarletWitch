@@ -9,6 +9,8 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.monster.Evoker;
+import net.minecraft.world.entity.monster.Ravager;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -33,8 +35,11 @@ public class ServerEvents {
     @SubscribeEvent
     static void death(LivingDeathEvent e) {
         if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
-        if (e.getEntity() instanceof Evoker && e.getSource().getEntity() instanceof ServerPlayer p) {
-            Progression.completeChallenge(p);
+        if (e.getSource().getEntity() instanceof ServerPlayer p) {
+            int level = p.getData(CaosMod.DATA).level;
+            if ((level == 1 && e.getEntity() instanceof Evoker) || (level == 2 && e.getEntity() instanceof Ravager)) {
+                Progression.completeChallenge(p);
+            }
         }
     }
 
@@ -50,6 +55,12 @@ public class ServerEvents {
         d.energy = Math.max(0, d.energy - Math.round(e.getAmount() * 2));
         e.setCanceled(true);
         Net.sync(p);
+    }
+
+    @SubscribeEvent
+    static void target(LivingChangeTargetEvent e) {
+        var victim = e.getNewAboutToBeSetTarget();
+        if (victim != null && Mind.isControlledBy(e.getEntity(), victim)) e.setCanceled(true);
     }
 
     private interface Change {

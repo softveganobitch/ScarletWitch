@@ -14,5 +14,10 @@
  "caosmod.hud": "Nível %s  XP %s/%s",
  "caosmod.status": "Nível %s | XP %s/%s | Energia %s/%s",
  "caosmod.escudo": "Escudo do Caos",
- "caosmod.levitacao": "Levitação"
+ "caosmod.levitacao": "Levitação",
+ "caosmod.leitura_mental": "Leitura Mental",
+ "caosmod.ilusao": "Ilusão",
+ "caosmod.controle": "Controle Mental",
+ "caosmod.so_hostis": "Só é possível controlar mobs hostis.",
+ "caosmod.leitura": "%s: vida %s/%s, armadura %s, segurando %s"
 }

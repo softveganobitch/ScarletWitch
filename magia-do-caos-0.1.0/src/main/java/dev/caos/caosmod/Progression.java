@@ -13,7 +13,7 @@ public class Progression {
 
     public static void completeChallenge(ServerPlayer p) {
         ChaosData d = p.getData(CaosMod.DATA);
-        if (d.level != 1 || d.challenge) return; // only level 1 has a challenge so far
+        if (d.level < 1 || d.level > 2 || d.challenge) return; // niveis 4 e 5 ainda nao existem
         d.challenge = true;
         p.displayClientMessage(Component.translatable("caosmod.desafio"), false);
         check(p);
@@ -21,8 +21,8 @@ public class Progression {
 
     private static void check(ServerPlayer p) {
         ChaosData d = p.getData(CaosMod.DATA);
-        if (d.level == 1 && d.challenge && d.xp >= d.xpNeeded()) {
-            d.setLevel(2);
+        if (d.level >= 1 && d.level <= 2 && d.challenge && d.xp >= d.xpNeeded()) {
+            d.setLevel(d.level + 1);
             p.displayClientMessage(Component.translatable("caosmod.subiu", d.level), false);
         }
         Net.sync(p);

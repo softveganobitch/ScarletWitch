@@ -39,7 +39,7 @@ public class ClientEvents {
                 int x = 8, y = g.guiHeight() - 30;
                 g.fill(x, y, x + 102, y + 8, 0xAA000000);
                 g.fill(x + 1, y + 1, x + 1 + 100 * s.energy() / Math.max(1, s.max()), y + 7, 0xFFD0102A);
-                String[] names = {"rajada", "telecinese", "escudo", "levitacao"};
+                String[] names = {"rajada", "telecinese", "escudo", "levitacao", "leitura_mental", "ilusao", "controle"};
                 Component power = Component.translatable("caosmod." + names[s.power() & 7]);
                 g.drawString(mc.font, power, x, y - 11, 0xFFFF5566);
                 g.drawString(mc.font, Component.translatable("caosmod.hud", s.level(), s.xp(), s.needed()),
@@ -65,7 +65,11 @@ public class ClientEvents {
             if ((Net.client.power() & 8) != 0) {
                 var v = mc.player.getDeltaMovement();
                 double y = mc.options.keyJump.isDown() ? 0.25 : mc.options.keyShift.isDown() ? -0.25 : 0;
-                mc.player.setDeltaMovement(v.x, y, v.z);
+                if (mc.options.keySprint.isDown() && mc.options.keyUp.isDown()) {
+                    mc.player.setDeltaMovement(mc.player.getLookAngle().scale(0.8)); // voo rapido
+                } else {
+                    mc.player.setDeltaMovement(v.x, y, v.z);
+                }
             }
             boolean down = USE.isDown();
             if (down != wasDown) {

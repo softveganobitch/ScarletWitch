@@ -40,6 +40,7 @@ public class ChaosData {
         level = Math.max(0, Math.min(MAX_LEVEL, newLevel));
         xp = 0;
         challenge = false;
+        power = 0;
         energy = level == 0 ? 0 : maxEnergy();
     }
 }

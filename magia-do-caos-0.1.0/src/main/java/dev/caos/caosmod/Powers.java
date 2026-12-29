@@ -31,7 +31,7 @@ import net.neoforged.neoforge.common.Tags;
 import org.joml.Vector3f;
 
 public class Powers {
-    private static final DustParticleOptions RED = new DustParticleOptions(new Vector3f(0.9F, 0.02F, 0.08F), 1.2F);
+    static final DustParticleOptions RED = new DustParticleOptions(new Vector3f(0.9F, 0.02F, 0.08F), 1.2F);
     private static final double RANGE = 24;
 
     private static final Map<UUID, Long> CHARGING = new HashMap<>();
@@ -39,6 +39,7 @@ public class Powers {
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
     private static final Set<UUID> SHIELD = new HashSet<>();
     private static final Set<UUID> LEVITATING = new HashSet<>();
+    private static final Set<UUID> GLIDING = new HashSet<>();
 
     public static boolean isShielding(ServerPlayer p) { return SHIELD.contains(p.getUUID()); }
     public static boolean isLevitating(ServerPlayer p) { return LEVITATING.contains(p.getUUID()); }
@@ -51,7 +52,7 @@ public class Powers {
             drop(p);
             CHARGING.remove(p.getUUID());
             SHIELD.remove(p.getUUID());
-            d.power = (d.power + 1) % (d.level >= 2 ? 4 : 2); // levitacao continua ligada
+            d.power = (d.power + 1) % (d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2); // levitacao continua ligada
             Net.sync(p);
         } else if (d.power == 0) {
             if (action == Net.PRESS) {
@@ -66,16 +67,22 @@ public class Powers {
         } else if (d.power == 3 && d.level >= 2) {
             if (action == Net.PRESS) {
                 if (LEVITATING.remove(p.getUUID())) land(p);
-                else if (spend(p, d, 10)) LEVITATING.add(p.getUUID());
+                else if (spend(p, d, 10)) {
+                    GLIDING.remove(p.getUUID());
+                    p.removeEffect(MobEffects.SLOW_FALLING);
+                    LEVITATING.add(p.getUUID());
+                }
                 Net.sync(p);
             }
+        } else if (d.power >= 4 && d.level >= 3) {
+            if (action == Net.PRESS) Mind.use(p, d);
         } else if (d.power == 1 && action == Net.PRESS) {
             if (HELD.containsKey(p.getUUID())) throwHeld(p, d);
             else grab(p, d);
         }
     }
 
-    private static boolean spend(ServerPlayer p, ChaosData d, int cost) {
+    static boolean spend(ServerPlayer p, ChaosData d, int cost) {
         if (d.energy < cost) {
             p.displayClientMessage(Component.translatable("caosmod.sem_energia"), true);
             return false;
@@ -85,7 +92,7 @@ public class Powers {
         return true;
     }
 
-    private static EntityHitResult aimEntity(ServerPlayer p) {
+    static EntityHitResult aimEntity(ServerPlayer p) {
         Vec3 from = p.getEyePosition();
         Vec3 to = from.add(p.getLookAngle().scale(RANGE));
         BlockHitResult wall = p.level().clip(new ClipContext(from, to,
@@ -96,7 +103,7 @@ public class Powers {
                 e -> !e.isSpectator() && (e instanceof LivingEntity || e instanceof ItemEntity), 0.3F);
     }
 
-    private static boolean protectedPlayer(ServerPlayer p, Entity e) {
+    static boolean protectedPlayer(ServerPlayer p, Entity e) {
         return e instanceof Player other && (!p.canHarmPlayer(other) || other.isCreative());
     }
 
@@ -176,13 +183,15 @@ public class Powers {
 
     private static void land(ServerPlayer p) {
         p.removeEffect(MobEffects.LEVITATION);
-        p.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 100, 0, false, false, true));
+        GLIDING.add(p.getUUID()); // plana ate tocar o chao
     }
 
     public static void forget(ServerPlayer p) {
         drop(p);
         SHIELD.remove(p.getUUID());
         if (LEVITATING.remove(p.getUUID())) p.removeEffect(MobEffects.LEVITATION);
+        GLIDING.remove(p.getUUID());
+        Mind.release(p);
         CHARGING.remove(p.getUUID());
     }
 
@@ -211,13 +220,22 @@ public class Powers {
             p.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 10, 0, false, false, false));
             p.fallDistance = 0;
             p.serverLevel().sendParticles(RED, p.getX(), p.getY(), p.getZ(), 3, 0.25, 0.05, 0.25, 0);
-            if (time % 4 == 0) d.energy--;
+            if (time % (p.isSprinting() ? 2 : 4) == 0) d.energy--;
             if (d.energy <= 0) {
                 LEVITATING.remove(id);
                 land(p);
                 Net.sync(p);
             }
         }
+        if (GLIDING.contains(id)) {
+            if (p.onGround() || p.isInWater()) {
+                GLIDING.remove(id);
+                p.removeEffect(MobEffects.SLOW_FALLING);
+            } else {
+                p.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 10, 0, false, false, true));
+            }
+        }
+        Mind.tick(p);
         Entity e = HELD.get(p.getUUID());
         if (e != null) {
             if (!e.isAlive() || e.level() != p.level() || e.distanceTo(p) > RANGE + 8 || d.energy <= 0) {
