@@ -8,6 +8,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Ravager;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
@@ -19,6 +20,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 @EventBusSubscriber(modid = CaosMod.ID)
 public class ServerEvents {
@@ -37,7 +39,8 @@ public class ServerEvents {
         if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
         if (e.getSource().getEntity() instanceof ServerPlayer p) {
             int level = p.getData(CaosMod.DATA).level;
-            if ((level == 1 && e.getEntity() instanceof Evoker) || (level == 2 && e.getEntity() instanceof Ravager)) {
+            if ((level == 1 && e.getEntity() instanceof Evoker) || (level == 2 && e.getEntity() instanceof Ravager)
+                    || (level == 3 && e.getEntity() instanceof WitherBoss)) {
                 Progression.completeChallenge(p);
             }
         }
@@ -61,6 +64,12 @@ public class ServerEvents {
     static void target(LivingChangeTargetEvent e) {
         var victim = e.getNewAboutToBeSetTarget();
         if (victim != null && Mind.isControlledBy(e.getEntity(), victim)) e.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    static void serverTick(ServerTickEvent.Post e) {
+        Reality.tick(e.getServer());
+        Dust.tick();
     }
 
     private interface Change {
@@ -105,5 +114,6 @@ public class ServerEvents {
                             d.power = 0;
                         })));
         e.getDispatcher().register(root);
+        HexCommands.register(e);
     }
 }

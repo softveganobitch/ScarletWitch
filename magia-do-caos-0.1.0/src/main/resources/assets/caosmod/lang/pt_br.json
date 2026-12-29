@@ -19,5 +19,15 @@
  "caosmod.ilusao": "Ilusão",
  "caosmod.controle": "Controle Mental",
  "caosmod.so_hostis": "Só é possível controlar mobs hostis.",
- "caosmod.leitura": "%s: vida %s/%s, armadura %s, segurando %s"
+ "caosmod.leitura": "%s: vida %s/%s, armadura %s, segurando %s",
+ "caosmod.desintegracao": "Desintegração",
+ "caosmod.runas": "Runas",
+ "caosmod.hex": "Hex",
+ "caosmod.bloqueado": "Runas bloqueiam a sua magia.",
+ "caosmod.hex_criado": "O Hex está ativo. Aperte H para controlar a realidade.",
+ "caosmod.hex_ativo": "Você já tem um Hex. H abre o menu.",
+ "caosmod.fora_do_hex": "Você precisa estar dentro do seu Hex.",
+ "caosmod.prende": "O Hex agora prende os jogadores.",
+ "caosmod.libera": "O Hex não prende mais ninguém.",
+ "key.caosmod.menu": "Menu do Hex"
 }

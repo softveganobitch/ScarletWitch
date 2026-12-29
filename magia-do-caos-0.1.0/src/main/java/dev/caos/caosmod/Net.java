@@ -38,6 +38,21 @@ public class Net {
         public Type<Sync> type() { return TYPE; }
     }
 
+    public record HexInfo(boolean on, int x, int z) implements CustomPacketPayload {
+        public static final Type<HexInfo> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "hex"));
+        public static final StreamCodec<ByteBuf, HexInfo> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, HexInfo::on,
+                ByteBufCodecs.VAR_INT, HexInfo::x,
+                ByteBufCodecs.VAR_INT, HexInfo::z,
+                HexInfo::new);
+
+        @Override
+        public Type<HexInfo> type() { return TYPE; }
+    }
+
+    public static volatile HexInfo hex = new HexInfo(false, 0, 0);
+
     /** Last state received by the client (read by the HUD). */
     public static volatile Sync client = new Sync(0, 0, 0, 0, 100, 0);
 
@@ -47,12 +62,13 @@ public class Net {
             if (ctx.player() instanceof ServerPlayer player) Powers.handle(player, msg.action());
         });
         registrar.playToClient(Sync.TYPE, Sync.CODEC, (msg, ctx) -> client = msg);
+        registrar.playToClient(HexInfo.TYPE, HexInfo.CODEC, (msg, ctx) -> hex = msg);
     }
 
     public static void sync(ServerPlayer player) {
         ChaosData d = player.getData(CaosMod.DATA);
         PacketDistributor.sendToPlayer(player,
                 new Sync(d.level, d.xp, d.xpNeeded(), d.energy, d.maxEnergy(),
-                        d.power + (Powers.isLevitating(player) ? 8 : 0)));
+                        d.power + (Powers.isLevitating(player) ? 16 : 0)));
     }
 }

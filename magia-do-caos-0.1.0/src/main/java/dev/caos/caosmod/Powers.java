@@ -52,8 +52,11 @@ public class Powers {
             drop(p);
             CHARGING.remove(p.getUUID());
             SHIELD.remove(p.getUUID());
-            d.power = (d.power + 1) % (d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2); // levitacao continua ligada
+            int count = d.level >= 4 ? 10 : d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2;
+            d.power = (d.power + (p.isShiftKeyDown() ? count - 1 : 1)) % count; // shift volta
             Net.sync(p);
+        } else if (action == Net.PRESS && Reality.blockedByRunes(p)) {
+            p.displayClientMessage(Component.translatable("caosmod.bloqueado"), true);
         } else if (d.power == 0) {
             if (action == Net.PRESS) {
                 CHARGING.put(p.getUUID(), p.level().getGameTime());
@@ -74,7 +77,9 @@ public class Powers {
                 }
                 Net.sync(p);
             }
-        } else if (d.power >= 4 && d.level >= 3) {
+        } else if (d.power >= 7 && d.level >= 4) {
+            if (action == Net.PRESS) Zones.use(p, d);
+        } else if (d.power >= 4 && d.power <= 6 && d.level >= 3) {
             if (action == Net.PRESS) Mind.use(p, d);
         } else if (d.power == 1 && action == Net.PRESS) {
             if (HELD.containsKey(p.getUUID())) throwHeld(p, d);
@@ -220,7 +225,7 @@ public class Powers {
             p.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 10, 0, false, false, false));
             p.fallDistance = 0;
             p.serverLevel().sendParticles(RED, p.getX(), p.getY(), p.getZ(), 3, 0.25, 0.05, 0.25, 0);
-            if (time % (p.isSprinting() ? 2 : 4) == 0) d.energy--;
+            if (time % ((p.isSprinting() ? 2 : 4) * (d.level >= 4 ? 3 : 1)) == 0) d.energy--;
             if (d.energy <= 0) {
                 LEVITATING.remove(id);
                 land(p);
