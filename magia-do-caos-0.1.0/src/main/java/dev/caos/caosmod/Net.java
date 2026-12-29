@@ -52,6 +52,7 @@ public class Net {
     public static void sync(ServerPlayer player) {
         ChaosData d = player.getData(CaosMod.DATA);
         PacketDistributor.sendToPlayer(player,
-                new Sync(d.level, d.xp, d.xpNeeded(), d.energy, d.maxEnergy(), d.power));
+                new Sync(d.level, d.xp, d.xpNeeded(), d.energy, d.maxEnergy(),
+                        d.power + (Powers.isLevitating(player) ? 8 : 0)));
     }
 }

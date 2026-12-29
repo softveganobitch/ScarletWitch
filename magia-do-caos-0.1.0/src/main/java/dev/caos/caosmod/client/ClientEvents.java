@@ -39,7 +39,8 @@ public class ClientEvents {
                 int x = 8, y = g.guiHeight() - 30;
                 g.fill(x, y, x + 102, y + 8, 0xAA000000);
                 g.fill(x + 1, y + 1, x + 1 + 100 * s.energy() / Math.max(1, s.max()), y + 7, 0xFFD0102A);
-                Component power = Component.translatable(s.power() == 0 ? "caosmod.rajada" : "caosmod.telecinese");
+                String[] names = {"rajada", "telecinese", "escudo", "levitacao"};
+                Component power = Component.translatable("caosmod." + names[s.power() & 7]);
                 g.drawString(mc.font, power, x, y - 11, 0xFFFF5566);
                 g.drawString(mc.font, Component.translatable("caosmod.hud", s.level(), s.xp(), s.needed()),
                         x, y + 11, 0xFFFFFFFF);
@@ -60,6 +61,12 @@ public class ClientEvents {
                 return;
             }
             while (CYCLE.consumeClick()) PacketDistributor.sendToServer(new Net.Action(Net.CYCLE));
+            // levitacao: pulo sobe, shift desce, sem nada fica parado no ar
+            if ((Net.client.power() & 8) != 0) {
+                var v = mc.player.getDeltaMovement();
+                double y = mc.options.keyJump.isDown() ? 0.25 : mc.options.keyShift.isDown() ? -0.25 : 0;
+                mc.player.setDeltaMovement(v.x, y, v.z);
+            }
             boolean down = USE.isDown();
             if (down != wasDown) {
                 PacketDistributor.sendToServer(new Net.Action(down ? Net.PRESS : Net.RELEASE));

@@ -1,6 +1,8 @@
 package dev.caos.caosmod;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -10,6 +12,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -32,6 +36,12 @@ public class Powers {
 
     private static final Map<UUID, Long> CHARGING = new HashMap<>();
     private static final Map<UUID, Entity> HELD = new HashMap<>();
+    private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
+    private static final Set<UUID> SHIELD = new HashSet<>();
+    private static final Set<UUID> LEVITATING = new HashSet<>();
+
+    public static boolean isShielding(ServerPlayer p) { return SHIELD.contains(p.getUUID()); }
+    public static boolean isLevitating(ServerPlayer p) { return LEVITATING.contains(p.getUUID()); }
 
     public static void handle(ServerPlayer p, int action) {
         ChaosData d = p.getData(CaosMod.DATA);
@@ -40,7 +50,8 @@ public class Powers {
         if (action == Net.CYCLE) {
             drop(p);
             CHARGING.remove(p.getUUID());
-            d.power = (d.power + 1) % 2;
+            SHIELD.remove(p.getUUID());
+            d.power = (d.power + 1) % (d.level >= 2 ? 4 : 2); // levitacao continua ligada
             Net.sync(p);
         } else if (d.power == 0) {
             if (action == Net.PRESS) {
@@ -49,7 +60,16 @@ public class Powers {
                 Long start = CHARGING.remove(p.getUUID());
                 if (start != null) blast(p, d, Math.min(1F, (p.level().getGameTime() - start) / 30F));
             }
-        } else if (action == Net.PRESS) {
+        } else if (d.power == 2 && d.level >= 2) {
+            if (action == Net.PRESS && d.energy > 0) SHIELD.add(p.getUUID());
+            else SHIELD.remove(p.getUUID());
+        } else if (d.power == 3 && d.level >= 2) {
+            if (action == Net.PRESS) {
+                if (LEVITATING.remove(p.getUUID())) land(p);
+                else if (spend(p, d, 10)) LEVITATING.add(p.getUUID());
+                Net.sync(p);
+            }
+        } else if (d.power == 1 && action == Net.PRESS) {
             if (HELD.containsKey(p.getUUID())) throwHeld(p, d);
             else grab(p, d);
         }
@@ -81,7 +101,10 @@ public class Powers {
     }
 
     private static void blast(ServerPlayer p, ChaosData d, float charge) {
+        long now = p.level().getGameTime();
+        if (now < COOLDOWN.getOrDefault(p.getUUID(), 0L)) return;
         if (!spend(p, d, 10 + Math.round(20 * charge))) return;
+        COOLDOWN.put(p.getUUID(), now + 20);
         ServerLevel level = p.serverLevel();
         EntityHitResult hit = aimEntity(p);
         Vec3 from = p.getEyePosition().add(0, -0.3, 0);
@@ -96,7 +119,7 @@ public class Powers {
         level.playSound(null, p.blockPosition(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 1F, 1.2F);
 
         if (hit != null && hit.getEntity() instanceof LivingEntity target && !protectedPlayer(p, target)
-                && target.hurt(level.damageSources().indirectMagic(p, p), 4F + 8F * charge)) {
+                && target.hurt(level.damageSources().indirectMagic(p, p), 2F + 4F * charge)) {
             target.knockback(0.5 + charge, -p.getLookAngle().x, -p.getLookAngle().z);
             target.hurtMarked = true;
             Progression.addXp(p, 10);
@@ -109,7 +132,8 @@ public class Powers {
         if (hit != null) {
             Entity e = hit.getEntity();
             if (e.getType().is(Tags.EntityTypes.BOSSES) || protectedPlayer(p, e)
-                    || e.getBbWidth() > 1.5F || e.getBbHeight() > 2.5F) {
+                    || e.getBbWidth() > (d.level >= 2 ? 2.5F : 1.5F)
+                    || e.getBbHeight() > (d.level >= 2 ? 3.5F : 2.5F)) {
                 p.displayClientMessage(Component.translatable("caosmod.forte_demais"), true);
                 return;
             }
@@ -150,8 +174,15 @@ public class Powers {
         if (e != null) e.setNoGravity(false);
     }
 
+    private static void land(ServerPlayer p) {
+        p.removeEffect(MobEffects.LEVITATION);
+        p.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 100, 0, false, false, true));
+    }
+
     public static void forget(ServerPlayer p) {
         drop(p);
+        SHIELD.remove(p.getUUID());
+        if (LEVITATING.remove(p.getUUID())) p.removeEffect(MobEffects.LEVITATION);
         CHARGING.remove(p.getUUID());
     }
 
@@ -159,6 +190,34 @@ public class Powers {
         ChaosData d = p.getData(CaosMod.DATA);
         if (d.level < 1) return;
         long time = p.level().getGameTime();
+        UUID id = p.getUUID();
+        if (SHIELD.contains(id)) {
+            Vec3 look = p.getLookAngle();
+            Vec3 side = new Vec3(-look.z, 0, look.x).normalize();
+            Vec3 up = side.cross(look).normalize();
+            Vec3 center = p.getEyePosition().add(look.scale(1.3)).add(0, -0.3, 0);
+            if (time % 3 == 0) {
+                for (int i = 0; i < 20; i++) {
+                    double a = i * Math.PI / 10;
+                    Vec3 v = center.add(side.scale(Math.cos(a))).add(up.scale(Math.sin(a)));
+                    p.serverLevel().sendParticles(RED, v.x, v.y, v.z, 1, 0, 0, 0, 0);
+                }
+            }
+            if (time % 2 == 0) d.energy--;
+            if (d.energy <= 0) SHIELD.remove(id);
+        }
+        if (LEVITATING.contains(id)) {
+            // o efeito evita que o servidor expulse o jogador por voar
+            p.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 10, 0, false, false, false));
+            p.fallDistance = 0;
+            p.serverLevel().sendParticles(RED, p.getX(), p.getY(), p.getZ(), 3, 0.25, 0.05, 0.25, 0);
+            if (time % 4 == 0) d.energy--;
+            if (d.energy <= 0) {
+                LEVITATING.remove(id);
+                land(p);
+                Net.sync(p);
+            }
+        }
         Entity e = HELD.get(p.getUUID());
         if (e != null) {
             if (!e.isAlive() || e.level() != p.level() || e.distanceTo(p) > RANGE + 8 || d.energy <= 0) {
@@ -171,7 +230,7 @@ public class Powers {
                 p.serverLevel().sendParticles(RED, e.getX(), e.getY(0.5), e.getZ(), 3, 0.3, 0.3, 0.3, 0);
                 if (time % 4 == 0) d.energy--;
             }
-        } else if (time % 2 == 0 && d.energy < d.maxEnergy()) {
+        } else if (!SHIELD.contains(id) && !LEVITATING.contains(id) && time % 2 == 0 && d.energy < d.maxEnergy()) {
             d.energy++;
         }
         if (time % 5 == 0) Net.sync(p);

@@ -9,6 +9,8 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.monster.Evoker;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -34,6 +36,20 @@ public class ServerEvents {
         if (e.getEntity() instanceof Evoker && e.getSource().getEntity() instanceof ServerPlayer p) {
             Progression.completeChallenge(p);
         }
+    }
+
+    @SubscribeEvent
+    static void shield(LivingIncomingDamageEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || !Powers.isShielding(p)) return;
+        Vec3 origin = e.getSource().getSourcePosition();
+        if (origin == null) return;
+        Vec3 dir = origin.subtract(p.position()).multiply(1, 0, 1).normalize();
+        Vec3 look = p.getLookAngle().multiply(1, 0, 1).normalize();
+        if (dir.dot(look) < 0.3) return; // so protege pela frente
+        ChaosData d = p.getData(CaosMod.DATA);
+        d.energy = Math.max(0, d.energy - Math.round(e.getAmount() * 2));
+        e.setCanceled(true);
+        Net.sync(p);
     }
 
     private interface Change {
