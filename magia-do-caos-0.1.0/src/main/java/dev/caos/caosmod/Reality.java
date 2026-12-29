@@ -2,35 +2,25 @@ package dev.caos.caosmod;
 
 import java.util.*;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.biome.BiomeResolver;
-import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /** Hex e runas. Fica salvo no mundo ate o dono finalizar. */
 public class Reality extends SavedData {
-    public static final int HALF = 1250; // domo de 2500 blocos de diametro
+    public static final int HALF = 75; // area de 150x150
 
     public static class Hex {
         String dim = "";
         int x, z;
-        String biome = "";
         boolean trap;
-        final Set<Long> done = new HashSet<>();    // chunks ja com o bioma atual
-        final Set<Long> touched = new HashSet<>(); // chunks a restaurar no fim
         final Set<UUID> inside = new HashSet<>();
 
         boolean contains(ServerPlayer p) {
@@ -42,7 +32,6 @@ public class Reality extends SavedData {
     final Map<UUID, Hex> hexes = new HashMap<>();
     final Map<UUID, List<Vec3>> runes = new HashMap<>(); // grupos de 4 pontos
     final Map<UUID, String> runeDim = new HashMap<>();
-    final Map<String, Set<Long>> restore = new HashMap<>();
     final Map<UUID, Integer> building = new HashMap<>(); // modo de jogo anterior
 
     static String dimOf(ServerLevel level) {
@@ -54,14 +43,6 @@ public class Reality extends SavedData {
                 .computeIfAbsent(new SavedData.Factory<>(Reality::new, Reality::load), "caos_realidade");
     }
 
-    private static long[] array(Set<Long> set) {
-        return set.stream().mapToLong(Long::longValue).toArray();
-    }
-
-    private static void fill(Set<Long> set, long[] values) {
-        for (long v : values) set.add(v);
-    }
-
     static Reality load(CompoundTag tag, HolderLookup.Provider provider) {
         Reality r = new Reality();
         for (Tag t : tag.getList("hexes", Tag.TAG_COMPOUND)) {
@@ -70,10 +51,7 @@ public class Reality extends SavedData {
             h.dim = c.getString("dim");
             h.x = c.getInt("x");
             h.z = c.getInt("z");
-            h.biome = c.getString("biome");
             h.trap = c.getBoolean("trap");
-            fill(h.done, c.getLongArray("done"));
-            fill(h.touched, c.getLongArray("touched"));
             r.hexes.put(c.getUUID("owner"), h);
         }
         for (Tag t : tag.getList("runes", Tag.TAG_COMPOUND)) {
@@ -86,10 +64,6 @@ public class Reality extends SavedData {
             }
             r.runes.put(c.getUUID("owner"), list);
             r.runeDim.put(c.getUUID("owner"), c.getString("dim"));
-        }
-        CompoundTag rest = tag.getCompound("restore");
-        for (String dim : rest.getAllKeys()) {
-            fill(r.restore.computeIfAbsent(dim, k -> new HashSet<>()), rest.getLongArray(dim));
         }
         for (Tag t : tag.getList("building", Tag.TAG_COMPOUND)) {
             CompoundTag c = (CompoundTag) t;
@@ -107,10 +81,7 @@ public class Reality extends SavedData {
             c.putString("dim", h.dim);
             c.putInt("x", h.x);
             c.putInt("z", h.z);
-            c.putString("biome", h.biome);
             c.putBoolean("trap", h.trap);
-            c.putLongArray("done", array(h.done));
-            c.putLongArray("touched", array(h.touched));
             hexList.add(c);
         });
         tag.put("hexes", hexList);
@@ -125,9 +96,6 @@ public class Reality extends SavedData {
             runeList.add(c);
         });
         tag.put("runes", runeList);
-        CompoundTag rest = new CompoundTag();
-        restore.forEach((dim, set) -> rest.putLongArray(dim, array(set)));
-        tag.put("restore", rest);
         ListTag buildList = new ListTag();
         building.forEach((id, mode) -> {
             CompoundTag c = new CompoundTag();
@@ -140,21 +108,31 @@ public class Reality extends SavedData {
     }
 
     // ---------- Hex ----------
-    static void createHex(ServerPlayer p) {
+    static boolean createHex(ServerPlayer p) {
         Reality r = get(p.server);
+        String dim = dimOf(p.serverLevel());
+        // areas nao podem se sobrepor, senao a restauracao se mistura
+        for (Hex o : r.hexes.values()) {
+            if (o.dim.equals(dim) && Math.abs(o.x - p.getBlockX()) < 2 * HALF + 64
+                    && Math.abs(o.z - p.getBlockZ()) < 2 * HALF + 64) return false;
+        }
+        if (!Snapshot.save(p.serverLevel(), p.getUUID(), p.getBlockX(), p.getBlockZ())) return false;
         Hex h = new Hex();
-        h.dim = dimOf(p.serverLevel());
+        h.dim = dim;
         h.x = p.getBlockX();
         h.z = p.getBlockZ();
         r.hexes.put(p.getUUID(), h);
         r.setDirty();
+        return true;
     }
 
     static boolean endHex(ServerPlayer p) {
         Reality r = get(p.server);
         Hex h = r.hexes.remove(p.getUUID());
         if (h == null) return false;
-        r.restore.computeIfAbsent(h.dim, k -> new HashSet<>()).addAll(h.touched);
+        for (ServerLevel level : p.server.getAllLevels()) {
+            if (dimOf(level).equals(h.dim)) Snapshot.restore(level, p.getUUID(), h.x, h.z);
+        }
         r.setDirty();
         return true;
     }
@@ -208,67 +186,10 @@ public class Reality extends SavedData {
     static void tick(MinecraftServer server) {
         Reality r = get(server);
         long time = server.getTickCount();
-        for (ServerLevel level : server.getAllLevels()) {
-            String dim = dimOf(level);
-            int budget = 8;
-            for (Hex h : r.hexes.values()) {
-                if (!h.dim.equals(dim) || h.biome.isEmpty()) continue;
-                var key = ResourceKey.create(Registries.BIOME, ResourceLocation.parse(h.biome));
-                var holder = level.registryAccess().registryOrThrow(Registries.BIOME).getHolder(key);
-                if (holder.isEmpty()) continue;
-                budget = paint(level, h, (x, y, z, sampler) -> holder.get(), budget, r);
-            }
-            Set<Long> pending = r.restore.get(dim);
-            if (pending != null && !pending.isEmpty()) {
-                List<ChunkAccess> changed = new ArrayList<>();
-                for (Iterator<Long> it = pending.iterator(); it.hasNext() && changed.size() < 8; ) {
-                    long pos = it.next();
-                    LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(pos), ChunkPos.getZ(pos));
-                    if (chunk == null) continue;
-                    var source = level.getChunkSource();
-                    chunk.fillBiomesFromNoise(source.getGenerator().getBiomeSource(), source.randomState().sampler());
-                    chunk.setUnsaved(true);
-                    changed.add(chunk);
-                    it.remove();
-                }
-                if (!changed.isEmpty()) {
-                    level.getChunkSource().chunkMap.resendBiomesForChunks(changed);
-                    r.setDirty();
-                }
-            }
-        }
         if (time % 5 == 0) {
             for (ServerPlayer p : server.getPlayerList().getPlayers()) r.playerTick(p, time);
             r.drawRunes(server);
         }
-    }
-
-    private static int paint(ServerLevel level, Hex h, BiomeResolver biome, int budget, Reality r) {
-        List<ChunkAccess> changed = new ArrayList<>();
-        for (ServerPlayer p : level.players()) {
-            ChunkPos at = p.chunkPosition();
-            for (int dx = -10; dx <= 10 && budget > 0; dx++) {
-                for (int dz = -10; dz <= 10 && budget > 0; dz++) {
-                    int cx = at.x + dx, cz = at.z + dz;
-                    double ox = cx * 16 + 8 - h.x, oz = cz * 16 + 8 - h.z;
-                    long pos = ChunkPos.asLong(cx, cz);
-                    if (ox * ox + oz * oz > (double) HALF * HALF || h.done.contains(pos)) continue;
-                    LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                    if (chunk == null) continue;
-                    chunk.fillBiomesFromNoise(biome, level.getChunkSource().randomState().sampler());
-                    chunk.setUnsaved(true);
-                    changed.add(chunk);
-                    h.done.add(pos);
-                    h.touched.add(pos);
-                    budget--;
-                }
-            }
-        }
-        if (!changed.isEmpty()) {
-            level.getChunkSource().chunkMap.resendBiomesForChunks(changed);
-            r.setDirty();
-        }
-        return budget;
     }
 
     private void playerTick(ServerPlayer p, long time) {

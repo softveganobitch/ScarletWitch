@@ -34,9 +34,13 @@ public class Zones {
                 Reality.endHex(p);
             } else if (has) {
                 p.displayClientMessage(Component.translatable("caosmod.hex_ativo"), true);
-            } else if (Powers.spend(p, d, 120)) {
-                Reality.createHex(p);
+            } else if (d.energy < 120) {
+                Powers.spend(p, d, 120); // so avisa que falta energia
+            } else if (Reality.createHex(p)) {
+                Powers.spend(p, d, 120);
                 p.displayClientMessage(Component.translatable("caosmod.hex_criado"), false);
+            } else {
+                p.displayClientMessage(Component.translatable("caosmod.hex_falhou"), false);
             }
         }
     }

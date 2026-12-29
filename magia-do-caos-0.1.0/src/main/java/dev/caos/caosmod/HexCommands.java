@@ -43,10 +43,7 @@ public class HexCommands {
                         .then(Commands.argument("bioma", ResourceArgument.resource(e.getBuildContext(), Registries.BIOME))
                                 .executes(c -> {
                                     var biome = ResourceArgument.getResource(c, "bioma", Registries.BIOME);
-                                    return inHex(c, (p, r, h) -> {
-                                        h.biome = biome.key().location().toString();
-                                        h.done.clear();
-                                    });
+                                    return inHex(c, (p, r, h) -> Shaper.biome(p, h, biome));
                                 })))
                 .then(Commands.literal("construir").executes(c -> inHex(c, (p, r, h) -> {
                     Integer old = r.building.remove(p.getUUID());
@@ -59,8 +56,10 @@ public class HexCommands {
                 })))
                 .then(Commands.literal("estrutura")
                         .then(Commands.argument("nome", ResourceKeyArgument.key(Registries.STRUCTURE))
-                                .executes(c -> world(c, "place structure "
-                                        + c.getArgument("nome", ResourceKey.class).location()))))
+                                .executes(c -> {
+                                    ResourceKey<?> key = c.getArgument("nome", ResourceKey.class);
+                                    return inHex(c, (p, r, h) -> Shaper.structure(p, h, key));
+                                })))
                 .then(Commands.literal("dia").executes(c -> world(c, "time set day")))
                 .then(Commands.literal("noite").executes(c -> world(c, "time set night")))
                 .then(Commands.literal("sol").executes(c -> world(c, "weather clear")))

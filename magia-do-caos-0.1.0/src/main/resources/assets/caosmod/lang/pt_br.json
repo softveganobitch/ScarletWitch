@@ -29,5 +29,7 @@
  "caosmod.fora_do_hex": "Você precisa estar dentro do seu Hex.",
  "caosmod.prende": "O Hex agora prende os jogadores.",
  "caosmod.libera": "O Hex não prende mais ninguém.",
- "key.caosmod.menu": "Menu do Hex"
+ "key.caosmod.menu": "Menu do Hex",
+ "caosmod.hex_falhou": "Não dá para criar um Hex aqui (há outro perto).",
+ "caosmod.sem_construcao": "Essa construção não pôde ser gerada aqui. Mire em outro lugar."
 }
