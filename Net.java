@@ -1,0 +1,221 @@
+package dev.caos.caosmod;
+
+import io.netty.buffer.ByteBuf;
+import org.joml.Vector3f;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
+public class Net {
+    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2, IMPLODE = 3, TEAR = 4, NEAR = 5, FAR = 6, RIP = 7, TIARA = 8;
+
+    public record Action(int action) implements CustomPacketPayload {
+        public static final Type<Action> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "action"));
+        public static final StreamCodec<ByteBuf, Action> CODEC =
+                ByteBufCodecs.VAR_INT.map(Action::new, Action::action);
+
+        @Override
+        public Type<Action> type() { return TYPE; }
+    }
+
+    public record Sync(int level, int xp, int needed, int energy, int max, int power) implements CustomPacketPayload {
+        public static final Type<Sync> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "sync"));
+        public static final StreamCodec<ByteBuf, Sync> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Sync::level,
+                ByteBufCodecs.VAR_INT, Sync::xp,
+                ByteBufCodecs.VAR_INT, Sync::needed,
+                ByteBufCodecs.VAR_INT, Sync::energy,
+                ByteBufCodecs.VAR_INT, Sync::max,
+                ByteBufCodecs.VAR_INT, Sync::power,
+                Sync::new);
+
+        public int tier() { return level & 15; }
+        public int corruption() { return level >> 4; }
+
+        @Override
+        public Type<Sync> type() { return TYPE; }
+    }
+
+    public record HexInfo(boolean on, int x, int z) implements CustomPacketPayload {
+        public static final Type<HexInfo> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "hex"));
+        public static final StreamCodec<ByteBuf, HexInfo> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, HexInfo::on,
+                ByteBufCodecs.VAR_INT, HexInfo::x,
+                ByteBufCodecs.VAR_INT, HexInfo::z,
+                HexInfo::new);
+
+        @Override
+        public Type<HexInfo> type() { return TYPE; }
+    }
+
+    public record Dream(int entity) implements CustomPacketPayload {
+        public static final Type<Dream> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "dream"));
+        public static final StreamCodec<ByteBuf, Dream> CODEC =
+                ByteBufCodecs.VAR_INT.map(Dream::new, Dream::entity);
+
+        @Override
+        public Type<Dream> type() { return TYPE; }
+    }
+
+    public record DreamInput(float forward, float strafe, boolean jump, boolean attack)
+            implements CustomPacketPayload {
+        public static final Type<DreamInput> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "dream_input"));
+        public static final StreamCodec<ByteBuf, DreamInput> CODEC = StreamCodec.composite(
+                ByteBufCodecs.FLOAT, DreamInput::forward,
+                ByteBufCodecs.FLOAT, DreamInput::strafe,
+                ByteBufCodecs.BOOL, DreamInput::jump,
+                ByteBufCodecs.BOOL, DreamInput::attack,
+                DreamInput::new);
+
+        @Override
+        public Type<DreamInput> type() { return TYPE; }
+    }
+
+    public record Visual(int entity, int pose, int target, int corruption) implements CustomPacketPayload {
+        public static final Type<Visual> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "visual"));
+        public static final StreamCodec<ByteBuf, Visual> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Visual::entity,
+                ByteBufCodecs.VAR_INT, Visual::pose,
+                ByteBufCodecs.VAR_INT, Visual::target,
+                ByteBufCodecs.VAR_INT, Visual::corruption,
+                Visual::new);
+
+        @Override
+        public Type<Visual> type() { return TYPE; }
+    }
+
+    /** type 0 = feixe da rajada, 1 = escudo atingido. */
+    public record Fx(int kind, int entity, Vector3f from, Vector3f to, float power) implements CustomPacketPayload {
+        public static final Type<Fx> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "fx"));
+        public static final StreamCodec<ByteBuf, Fx> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Fx::kind,
+                ByteBufCodecs.VAR_INT, Fx::entity,
+                ByteBufCodecs.VECTOR3F, Fx::from,
+                ByteBufCodecs.VECTOR3F, Fx::to,
+                ByteBufCodecs.FLOAT, Fx::power,
+                Fx::new);
+
+        @Override
+        public Type<Fx> type() { return TYPE; }
+    }
+
+    public record Form(int entity, int form) implements CustomPacketPayload {
+        public static final Type<Form> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "form"));
+        public static final StreamCodec<ByteBuf, Form> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Form::entity,
+                ByteBufCodecs.VAR_INT, Form::form,
+                Form::new);
+
+        @Override
+        public Type<Form> type() { return TYPE; }
+    }
+
+    public record Runes(java.util.List<java.util.List<Vector3f>> groups) implements CustomPacketPayload {
+        public static final Type<Runes> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "runes"));
+        public static final StreamCodec<ByteBuf, Runes> CODEC = ByteBufCodecs.VECTOR3F
+                .apply(ByteBufCodecs.list()).apply(ByteBufCodecs.list()).map(Runes::new, Runes::groups);
+
+        @Override
+        public Type<Runes> type() { return TYPE; }
+    }
+
+    public static volatile int dream = -1;
+
+    public static volatile HexInfo hex = new HexInfo(false, 0, 0);
+
+    /** Last state received by the client (read by the HUD). */
+    public static volatile Sync client = new Sync(0, 0, 0, 0, 100, 0);
+
+    public static void register(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar("1");
+        registrar.playToServer(Action.TYPE, Action.CODEC, (msg, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer player) Powers.handle(player, msg.action());
+        });
+        registrar.playToClient(Visual.TYPE, Visual.CODEC, (msg, ctx) -> {
+            var c = FxState.CASTERS.computeIfAbsent(msg.entity(), k -> new FxState.Caster());
+            c.pose = msg.pose();
+            c.target = msg.target();
+            c.corruption = msg.corruption();
+            c.ttl = 20;
+        });
+        registrar.playToClient(Runes.TYPE, Runes.CODEC, (msg, ctx) -> FxState.runes = msg.groups());
+        registrar.playToClient(Form.TYPE, Form.CODEC, (msg, ctx) -> FxState.FORMS.put(msg.entity(), msg.form()));
+        registrar.playToClient(Fx.TYPE, Fx.CODEC, (msg, ctx) -> {
+            Vector3f a = msg.from(), b = msg.to();
+            if (msg.kind() == 0) { // esfera lancada
+                var o = new FxState.Orb();
+                o.x = a.x; o.y = a.y; o.z = a.z;
+                o.vx = b.x; o.vy = b.y; o.vz = b.z;
+                o.power = msg.power();
+                FxState.ORBS.put(msg.entity(), o);
+            } else if (msg.kind() == 2) { // esfera explodiu
+                FxState.ORBS.remove(msg.entity());
+                var hit = new FxState.Impact();
+                hit.x = b.x; hit.y = b.y; hit.z = b.z;
+                hit.power = msg.power();
+                FxState.IMPACTS.put(msg.entity(), hit);
+            } else if (msg.kind() == 11) { // membros que faltam
+                FxState.SEVERED.put(msg.entity(), (int) msg.power());
+            } else if (msg.kind() == 12) { // tiara
+                if (msg.power() > 0) FxState.TIARAS.add(msg.entity());
+                else FxState.TIARAS.remove(msg.entity());
+            } else if (msg.kind() == 13) { // arrancou um membro agora
+                FxState.SEVERED.put(msg.entity(), (int) msg.power());
+                var broken = new FxState.Break();
+                broken.type = 4;
+                broken.victimId = msg.entity();
+                broken.casterId = (int) a.x; // qual membro
+                broken.victim = ctx.player().level().getEntity(msg.entity());
+                FxState.BREAKS.add(broken);
+            } else if (msg.kind() >= 7) { // 7 po, 8 despedacar, 9 implodir, 10 soltar
+                var broken = new FxState.Break();
+                broken.type = msg.kind() - 7;
+                broken.victimId = msg.entity();
+                broken.casterId = (int) msg.power();
+                // pega a criatura agora, antes de ela ser removida
+                broken.victim = ctx.player().level().getEntity(msg.entity());
+                FxState.BREAKS.add(broken);
+            } else if (msg.kind() == 4) { // anel do controle mental
+                FxState.CROWNS.put(msg.entity(), 30);
+            } else if (msg.kind() == 5) { // nascimento do Hex
+                FxState.birthAt = new double[] {a.x, a.y, a.z};
+                FxState.birthAge = 0;
+            } else if (msg.kind() == 6) { // ilusao
+                var r = new FxState.Request();
+                r.owner = msg.entity();
+                r.type = (int) msg.power();
+                r.x = a.x; r.y = a.y; r.z = a.z;
+                FxState.REQUESTS.add(r);
+            } else {
+                var c = FxState.CASTERS.get(msg.entity());
+                if (c != null) c.shieldHit = 10;
+            }
+        });
+        registrar.playToClient(Dream.TYPE, Dream.CODEC, (msg, ctx) -> dream = msg.entity());
+        registrar.playToServer(DreamInput.TYPE, DreamInput.CODEC, (msg, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer player) Dark.input(player, msg);
+        });
+        registrar.playToClient(Sync.TYPE, Sync.CODEC, (msg, ctx) -> client = msg);
+        registrar.playToClient(HexInfo.TYPE, HexInfo.CODEC, (msg, ctx) -> hex = msg);
+    }
+
+    public static void sync(ServerPlayer player) {
+        ChaosData d = player.getData(CaosMod.DATA);
+        PacketDistributor.sendToPlayer(player,
+                new Sync(d.level + 16 * d.corruption, d.xp, d.xpNeeded(), d.energy, d.maxEnergy(),
+                        d.power + (Powers.isLevitating(player) ? 16 : 0)));
+    }
+}
