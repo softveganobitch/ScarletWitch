@@ -51,7 +51,9 @@ public class Powers {
         ChaosData d = p.getData(CaosMod.DATA);
         if (d.level < 1 || p.isSpectator() || !p.isAlive()) return;
 
-        if (action == Net.CYCLE) {
+        if (action >= 100) {
+            select(p, d, action - 100);
+        } else if (action == Net.CYCLE) {
             drop(p);
             Dark.stop(p);
             CHARGING.remove(p.getUUID());
@@ -83,7 +85,9 @@ public class Powers {
             }
         } else if (action == Net.PRESS && d.corruption > 60 && !Dark.isWalking(p) && p.getRandom().nextFloat() < 0.15F) {
             p.displayClientMessage(Component.translatable("caosmod.falhou"), true);
-        } else if (d.power >= 10 && d.level >= 5) {
+        } else if (d.power == 12 && d.level >= 3) {
+            if (action == Net.PRESS) Morph.use(p, d);
+        } else if (d.power >= 10 && d.power <= 11 && d.level >= 5) {
             if (action == Net.PRESS) Dark.use(p, d);
         } else if (d.power >= 7 && d.power <= 9 && d.level >= 4) {
             if (action == Net.PRESS) Zones.use(p, d);
@@ -97,6 +101,17 @@ public class Powers {
             else if (action == Net.NEAR) DISTANCE.merge(id, -1.0, (a, b) -> Math.max(2, a + b));
             else if (action == Net.FAR) DISTANCE.merge(id, 1.0, (a, b) -> Math.min(20, a + b));
         }
+    }
+
+    private static void select(ServerPlayer p, ChaosData d, int power) {
+        int[] needed = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3};
+        if (power < 0 || power >= needed.length || d.level < needed[power]) return;
+        drop(p);
+        Dark.stop(p);
+        CHARGING.remove(p.getUUID());
+        SHIELD.remove(p.getUUID());
+        d.power = power;
+        Net.sync(p);
     }
 
     static boolean spend(ServerPlayer p, ChaosData d, int cost) {
@@ -130,22 +145,8 @@ public class Powers {
         if (now < COOLDOWN.getOrDefault(p.getUUID(), 0L)) return;
         if (!spend(p, d, 10 + Math.round(20 * charge))) return;
         COOLDOWN.put(p.getUUID(), now + 20);
-        ServerLevel level = p.serverLevel();
-        EntityHitResult hit = aimEntity(p);
-        Vec3 from = p.getEyePosition().add(0, -0.3, 0);
-        Vec3 end = hit != null ? hit.getEntity().getBoundingBox().getCenter()
-                : p.pick(RANGE, 1F, false).getLocation();
-        Vec3 start = from.add(p.getLookAngle().scale(0.6));
-        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new Net.Fx(0, p.getId(),
-                start.toVector3f(), end.toVector3f(), charge));
-        level.playSound(null, p.blockPosition(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 1F, 1.2F);
-
-        if (hit != null && hit.getEntity() instanceof LivingEntity target && !protectedPlayer(p, target)
-                && target.hurt(level.damageSources().indirectMagic(p, p), 2F + 4F * charge)) {
-            target.knockback(0.5 + charge, -p.getLookAngle().x, -p.getLookAngle().z);
-            target.hurtMarked = true;
-            Progression.addXp(p, 10);
-        }
+        p.level().playSound(null, p.blockPosition(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 1F, 1.2F);
+        Orbs.launch(p, charge);
     }
 
     private static void grab(ServerPlayer p, ChaosData d) {
@@ -251,6 +252,7 @@ public class Powers {
         if (LEVITATING.remove(p.getUUID())) p.removeEffect(MobEffects.LEVITATION);
         GLIDING.remove(p.getUUID());
         Mind.release(p);
+        Morph.clear(p);
         Dark.stop(p);
         CHARGING.remove(p.getUUID());
     }
@@ -299,6 +301,7 @@ public class Powers {
             }
         }
         Mind.tick(p);
+        Morph.tick(p);
         Dark.tick(p);
         Entity e = HELD.get(p.getUUID());
         if (e != null) {
@@ -306,7 +309,10 @@ public class Powers {
                 drop(p);
             } else {
                 Vec3 goal = p.getEyePosition().add(p.getLookAngle().scale(DISTANCE.getOrDefault(p.getUUID(), 4.0))).add(0, -e.getBbHeight() / 2, 0);
-                e.setDeltaMovement(goal.subtract(e.position()).scale(0.35));
+                goal = goal.add(0, Math.sin(time * 0.12) * 0.18, 0); // sobe e desce de leve
+                // mola amortecida: acompanha a mira com inercia
+                e.setDeltaMovement(e.getDeltaMovement().scale(0.55).add(goal.subtract(e.position()).scale(0.16)));
+                e.setYRot(e.getYRot() + 4);
                 e.hurtMarked = true;
                 e.fallDistance = 0;
                 if (time % 4 == 0) d.energy--;

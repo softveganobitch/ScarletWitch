@@ -110,6 +110,18 @@ public class Net {
         public Type<Fx> type() { return TYPE; }
     }
 
+    public record Form(int entity, int form) implements CustomPacketPayload {
+        public static final Type<Form> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "form"));
+        public static final StreamCodec<ByteBuf, Form> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Form::entity,
+                ByteBufCodecs.VAR_INT, Form::form,
+                Form::new);
+
+        @Override
+        public Type<Form> type() { return TYPE; }
+    }
+
     public static volatile int dream = -1;
 
     public static volatile HexInfo hex = new HexInfo(false, 0, 0);
@@ -129,11 +141,21 @@ public class Net {
             c.corruption = msg.corruption();
             c.ttl = 20;
         });
+        registrar.playToClient(Form.TYPE, Form.CODEC, (msg, ctx) -> FxState.FORMS.put(msg.entity(), msg.form()));
         registrar.playToClient(Fx.TYPE, Fx.CODEC, (msg, ctx) -> {
-            if (msg.kind() == 0) {
-                Vector3f a = msg.from(), b = msg.to();
-                FxState.BEAMS.add(new FxState.Beam(new float[] {a.x, a.y, a.z},
-                        new float[] {b.x, b.y, b.z}, msg.power()));
+            Vector3f a = msg.from(), b = msg.to();
+            if (msg.kind() == 0) { // esfera lancada
+                var o = new FxState.Orb();
+                o.x = a.x; o.y = a.y; o.z = a.z;
+                o.vx = b.x; o.vy = b.y; o.vz = b.z;
+                o.power = msg.power();
+                FxState.ORBS.put(msg.entity(), o);
+            } else if (msg.kind() == 2) { // esfera explodiu
+                FxState.ORBS.remove(msg.entity());
+                var hit = new FxState.Impact();
+                hit.x = b.x; hit.y = b.y; hit.z = b.z;
+                hit.power = msg.power();
+                FxState.IMPACTS.put(msg.entity(), hit);
             } else {
                 var c = FxState.CASTERS.get(msg.entity());
                 if (c != null) c.shieldHit = 10;

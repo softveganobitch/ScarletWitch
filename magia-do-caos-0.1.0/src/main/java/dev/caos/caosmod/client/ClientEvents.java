@@ -50,8 +50,10 @@ public class ClientEvents {
                 int x = 8, y = g.guiHeight() - 30;
                 g.fill(x, y, x + 102, y + 8, 0xAA000000);
                 g.fill(x + 1, y + 1, x + 1 + 100 * s.energy() / Math.max(1, s.max()), y + 7, 0xFFD0102A);
-                String[] names = {"rajada", "telecinese", "escudo", "levitacao", "leitura_mental", "ilusao", "controle", "desintegracao", "runas", "hex", "companheiro", "dreamwalk"};
-                Component power = Component.translatable("caosmod." + names[s.power() & 15]);
+                int chosen = Math.min(s.power() & 15, Wheel.NAMES.length - 1);
+                Component power = Component.translatable("caosmod." + Wheel.NAMES[chosen]);
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                g.blit(Wheel.icon(chosen), x + 106, y - 12, 24, 24, 0, 0, 64, 64, 64, 64);
                 g.drawString(mc.font, power, x, y - 11, 0xFFFF5566);
                 g.drawString(mc.font, Component.translatable("caosmod.hud", s.tier(), s.xp(), s.needed()),
                         x, y + 11, 0xFFFFFFFF);
@@ -109,25 +111,6 @@ public class ClientEvents {
             e.setSwingHand(false);
         }
 
-        /** Desenha a parede do domo perto do jogador. */
-        private static void drawDome(Minecraft mc) {
-            Net.HexInfo h = Net.hex;
-            if (!h.on() || mc.level == null) return;
-            var p = mc.player;
-            double dx = p.getX() - h.x(), dz = p.getZ() - h.z();
-            int half = dev.caos.caosmod.Reality.HALF;
-            if (Math.abs(Math.hypot(dx, dz) - half) > 128) return;
-            double base = Math.atan2(dz, dx);
-            var red = new net.minecraft.core.particles.DustParticleOptions(
-                    new org.joml.Vector3f(0.9F, 0.02F, 0.08F), 4F);
-            for (int i = 0; i < 60; i++) {
-                double a = base + (p.getRandom().nextDouble() - 0.5) * 160 / half;
-                double y = p.getY() + p.getRandom().nextDouble() * 80 - 25;
-                mc.level.addParticle(red, true, h.x() + Math.cos(a) * half, y,
-                        h.z() + Math.sin(a) * half, 0, 0, 0);
-            }
-        }
-
         @SubscribeEvent
         static void tick(ClientTickEvent.Post e) {
             Minecraft mc = Minecraft.getInstance();
@@ -139,7 +122,6 @@ public class ClientEvents {
                 Net.client = new Net.Sync(0, 0, 0, 0, 100, 0);
                 return;
             }
-            drawDome(mc);
             var seen = Net.dream < 0 || mc.level == null ? null : mc.level.getEntity(Net.dream);
             if (seen != null) {
                 if (mc.getCameraEntity() != seen) mc.setCameraEntity(seen);
@@ -161,7 +143,9 @@ public class ClientEvents {
             while (MENU.consumeClick()) {
                 if (mc.screen == null && Net.client.tier() >= 4) mc.setScreen(new HexScreen());
             }
-            while (CYCLE.consumeClick()) PacketDistributor.sendToServer(new Net.Action(Net.CYCLE));
+            while (CYCLE.consumeClick()) {
+                if (mc.screen == null && Net.client.tier() >= 1) mc.setScreen(new Wheel());
+            }
             // levitacao: pulo sobe, shift desce, sem nada fica parado no ar
             if ((Net.client.power() & 16) != 0) {
                 var v = mc.player.getDeltaMovement();

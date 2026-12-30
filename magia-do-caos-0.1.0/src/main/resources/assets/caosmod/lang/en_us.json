@@ -2,7 +2,7 @@
  "item.caosmod.reliquia": "Relíquia do Caos",
  "key.categories.caosmod": "Magia do Caos",
  "key.caosmod.usar": "Usar poder",
- "key.caosmod.trocar": "Trocar poder",
+ "key.caosmod.trocar": "Roda de poderes",
  "caosmod.rajada": "Rajada do Caos",
  "caosmod.telecinese": "Telecinese",
  "caosmod.despertou": "A magia do caos despertou em você.",
@@ -37,5 +37,6 @@
  "caosmod.limite": "Você já tem dois companheiros.",
  "caosmod.sem_alvo": "Mire em uma criatura.",
  "caosmod.falhou": "A corrupção fez a magia falhar.",
- "caosmod.corrupcao": "Corrupção %s%%"
+ "caosmod.corrupcao": "Corrupção %s%%",
+ "caosmod.metamorfose": "Metamorfose"
 }

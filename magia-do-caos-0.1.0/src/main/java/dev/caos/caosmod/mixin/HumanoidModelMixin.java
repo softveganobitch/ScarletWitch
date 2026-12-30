@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(HumanoidModel.class)
 public abstract class HumanoidModelMixin<T extends LivingEntity> {
     @Shadow @Final public ModelPart head;
+    @Shadow @Final public ModelPart hat;
     @Shadow @Final public ModelPart rightArm;
     @Shadow @Final public ModelPart leftArm;
     @Shadow @Final public ModelPart rightLeg;
@@ -26,31 +27,41 @@ public abstract class HumanoidModelMixin<T extends LivingEntity> {
     private void caos$pose(T entity, float swing, float amount, float age, float yaw, float pitch, CallbackInfo ci) {
         if (!(entity instanceof Player)) return;
         FxState.Caster c = FxState.CASTERS.get(entity.getId());
-        if (c == null || c.pose == FxState.NONE) return;
+        if (c == null || (c.pose == FxState.NONE && !c.flying)) return;
         float wave = Mth.sin(age * 0.15F) * 0.08F;
         float aim = -Mth.HALF_PI + head.xRot;
+        if (c.flying) {
+            // corpo deitado (girado no render): um braco a frente, outro junto ao corpo
+            head.xRot = -1.2F;
+            hat.copyFrom(head);
+            caos$arm(rightArm, -Mth.PI + 0.1F, 0, 0.05F);
+            caos$arm(leftArm, 0.15F, 0, -0.15F);
+            rightLeg.xRot = 0.05F + wave * 0.5F;
+            leftLeg.xRot = 0.15F - wave * 0.5F;
+            return;
+        }
         switch (c.pose) {
             case FxState.CHARGE -> {
-                caos$arm(rightArm, aim + 0.2F, head.yRot - 0.35F, wave);
-                caos$arm(leftArm, -0.9F, 0.6F, -0.3F - wave);
+                caos$arm(rightArm, -1.1F, -0.55F, 0.35F + wave);
+                caos$arm(leftArm, -1.1F, 0.55F, -0.35F - wave);
             }
             case FxState.CAST -> {
                 caos$arm(rightArm, aim, head.yRot, 0);
-                caos$arm(leftArm, 0.5F, 0, -0.35F);
+                caos$arm(leftArm, -0.5F, 0.2F, -0.7F);
             }
             case FxState.SHIELD -> {
                 caos$arm(rightArm, aim + 0.25F, -0.45F, wave);
                 caos$arm(leftArm, aim + 0.25F, 0.45F, -wave);
             }
             case FxState.FLOAT -> {
-                caos$arm(rightArm, -0.2F + wave, 0, 0.55F + wave);
-                caos$arm(leftArm, -0.2F - wave, 0, -0.55F - wave);
+                caos$arm(rightArm, -0.2F + wave, 0, 0.75F + wave);
+                caos$arm(leftArm, -0.2F - wave, 0, -0.75F - wave);
                 rightLeg.xRot = 0.1F + wave;
                 leftLeg.xRot = 0.35F - wave;
             }
             case FxState.HOLD -> {
-                caos$arm(rightArm, aim, head.yRot - 0.1F, wave);
-                caos$arm(leftArm, -0.8F + wave, 0.3F, -0.4F);
+                caos$arm(rightArm, aim + wave, head.yRot - 0.1F, wave);
+                caos$arm(leftArm, -1.0F - wave, 0.4F, -0.5F);
             }
             default -> {
                 caos$arm(rightArm, -2.3F, -0.5F, -0.2F + wave);
