@@ -40,6 +40,7 @@ public class Powers {
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
     private static final Map<UUID, Double> DISTANCE = new HashMap<>();
     private static final Map<UUID, Long> CAST = new HashMap<>();
+    private static final Set<UUID> BEAMING = new HashSet<>();
     private static final Map<UUID, Integer> TORN = new HashMap<>();
     private static final Map<UUID, Long> BIRTH = new HashMap<>();
     private static final Set<UUID> SHIELD = new HashSet<>();
@@ -55,6 +56,11 @@ public class Powers {
 
         if (action >= 200) {
             if (d.level >= 3 && d.power == 5) Mind.illusion(p, d, action - 200);
+        } else if (action == Net.TIARA) {
+            var saved = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+            saved.putBoolean("caosTiara", !saved.getBoolean("caosTiara"));
+            p.getPersistentData().put(Player.PERSISTED_NBT_TAG, saved);
+            sendTiara(p);
         } else if (action >= 100) {
             select(p, d, action - 100);
         } else if (action == Net.CYCLE) {
@@ -67,6 +73,9 @@ public class Powers {
             Net.sync(p);
         } else if (action == Net.PRESS && Reality.blockedByRunes(p)) {
             p.displayClientMessage(Component.translatable("caosmod.bloqueado"), true);
+        } else if (d.power == 13 && d.level >= 2) {
+            if (action == Net.PRESS && d.energy > 0) BEAMING.add(p.getUUID());
+            else BEAMING.remove(p.getUUID());
         } else if (d.power == 0) {
             if (action == Net.PRESS) {
                 CHARGING.put(p.getUUID(), p.level().getGameTime());
@@ -102,13 +111,14 @@ public class Powers {
             if (action == Net.PRESS && !HELD.containsKey(id)) grab(p, d);
             else if (action == Net.RELEASE) throwHeld(p, d);
             else if (action == Net.IMPLODE || action == Net.TEAR) finish(p, d, action == Net.TEAR);
+            else if (action >= 20 && action < 24) rip(p, d, action - 20);
             else if (action == Net.NEAR) DISTANCE.merge(id, -1.0, (a, b) -> Math.max(2, a + b));
             else if (action == Net.FAR) DISTANCE.merge(id, 1.0, (a, b) -> Math.min(20, a + b));
         }
     }
 
     private static void select(ServerPlayer p, ChaosData d, int power) {
-        int[] needed = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3};
+        int[] needed = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3, 2};
         if (power < 0 || power >= needed.length || d.level < needed[power]) return;
         drop(p);
         Dark.stop(p);
@@ -122,7 +132,53 @@ public class Powers {
         BIRTH.put(p.getUUID(), p.level().getGameTime() + 90);
     }
 
+    static boolean infinite(ServerPlayer p) {
+        return p.getPersistentData().getBoolean("caosInfinito");
+    }
+
+    private static void sendTiara(ServerPlayer p) {
+        boolean on = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean("caosTiara");
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                new Net.Fx(12, p.getId(), new Vector3f(), new Vector3f(), on ? 1F : 0F));
+    }
+
+    /** Arranca o membro escolhido sem matar: 0/1 bracos, 2/3 pernas (direito, esquerdo). */
+    private static void rip(ServerPlayer p, ChaosData d, int which) {
+        if (!(HELD.get(p.getUUID()) instanceof LivingEntity victim) || !victim.isAlive()) return;
+        int mask = victim.getPersistentData().getInt("caosMembros");
+        if ((mask & (1 << which)) != 0 || !spend(p, d, 15)) return;
+        mask |= 1 << which;
+        victim.getPersistentData().putInt("caosMembros", mask);
+        victim.hurt(p.damageSources().indirectMagic(p, p), Math.min(3F, victim.getHealth() - 1F));
+        boolean leg = which >= 2;
+        victim.addEffect(new MobEffectInstance(leg ? MobEffects.MOVEMENT_SLOWDOWN : MobEffects.WEAKNESS,
+                -1, leg && (mask & 12) == 12 ? 2 : 0, false, false));
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(victim,
+                new Net.Fx(13, victim.getId(), new Vector3f(which, 0, 0), new Vector3f(), mask));
+        p.level().playSound(null, victim.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 1.5F, 0.6F);
+    }
+
+    /** Feixe continuo: gasta energia a cada tick ate soltar ou acabar. */
+    private static void beam(ServerPlayer p, ChaosData d, long time) {
+        if (!BEAMING.contains(p.getUUID())) return;
+        if (d.energy <= 0) {
+            BEAMING.remove(p.getUUID());
+            return;
+        }
+        if (!infinite(p)) d.energy--;
+        EntityHitResult hit = aimEntity(p);
+        if (time % 10 == 0 && hit != null && hit.getEntity() instanceof LivingEntity target
+                && !protectedPlayer(p, target)
+                && target.hurt(p.damageSources().indirectMagic(p, p), 3F)) {
+            Progression.addXp(p, 3);
+        }
+        if (time % 20 == 0) {
+            p.level().playSound(null, p.blockPosition(), SoundEvents.BEACON_AMBIENT, SoundSource.PLAYERS, 1.5F, 1.8F);
+        }
+    }
+
     static boolean spend(ServerPlayer p, ChaosData d, int cost) {
+        if (infinite(p)) d.energy = d.maxEnergy() + cost;
         if (d.energy < cost) {
             p.displayClientMessage(Component.translatable("caosmod.sem_energia"), true);
             return false;
@@ -191,6 +247,7 @@ public class Powers {
         Entity e = HELD.get(p.getUUID());
         drop(p);
         if (e == null || !e.isAlive() || !spend(p, d, 5)) return;
+        if (e.getPersistentData().getInt("caosMembros") > 0) return; // sem membro: so solta, sem arremessar
         e.setDeltaMovement(p.getLookAngle().scale(1.8));
         e.hurtMarked = true;
         if (e instanceof FallingBlockEntity block) block.setHurtsEntities(2F, 20);
@@ -226,6 +283,7 @@ public class Powers {
     }
 
     public static void drop(ServerPlayer p) {
+        BEAMING.remove(p.getUUID());
         Integer torn = TORN.remove(p.getUUID());
         if (torn != null && !p.hasDisconnected()) { // solta os pedacos que flutuavam
             PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
@@ -258,6 +316,7 @@ public class Powers {
         int pose = BIRTH.getOrDefault(id, 0L) > time ? FxState.BIRTH
                 : Dark.isWalking(p) ? FxState.DREAM
                 : CHARGING.containsKey(id) ? FxState.CHARGE
+                : BEAMING.contains(id) ? FxState.BEAM
                 : SHIELD.contains(id) ? FxState.SHIELD
                 : held != null || TORN.containsKey(id) ? FxState.HOLD
                 : CAST.getOrDefault(id, 0L) > time ? FxState.CAST
@@ -271,6 +330,8 @@ public class Powers {
         if (d.level < 1) return;
         long time = p.level().getGameTime();
         UUID id = p.getUUID();
+        if (infinite(p)) d.energy = d.maxEnergy();
+        if (time % 20 == 0) sendTiara(p);
         if (SHIELD.contains(id)) {
             if (time % 2 == 0) d.energy--;
             if (d.energy <= 0) SHIELD.remove(id);
@@ -295,6 +356,7 @@ public class Powers {
                 p.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 10, 0, false, false, true));
             }
         }
+        beam(p, d, time);
         Mind.tick(p);
         Morph.tick(p);
         Dark.tick(p);
@@ -312,7 +374,7 @@ public class Powers {
                 e.fallDistance = 0;
                 if (time % 4 == 0) d.energy--;
             }
-        } else if (!SHIELD.contains(id) && !LEVITATING.contains(id) && time % 2 == 0 && d.energy < d.maxEnergy()) {
+        } else if (!BEAMING.contains(id) && !SHIELD.contains(id) && !LEVITATING.contains(id) && time % 2 == 0 && d.energy < d.maxEnergy()) {
             d.energy++;
         }
         if (time % 5 == 0) Net.sync(p);

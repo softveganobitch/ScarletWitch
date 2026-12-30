@@ -39,5 +39,7 @@
  "caosmod.falhou": "A corrupção fez a magia falhar.",
  "caosmod.corrupcao": "Corrupção %s%%",
  "caosmod.metamorfose": "Metamorfose",
- "entity.caosmod.abyss": "Criatura do Abismo"
+ "entity.caosmod.abyss": "Criatura do Abismo",
+ "key.caosmod.tiara": "Colocar/tirar a tiara",
+ "caosmod.feixe": "Feixe do Caos"
 }

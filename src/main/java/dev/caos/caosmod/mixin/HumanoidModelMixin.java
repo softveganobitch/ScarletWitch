@@ -63,6 +63,10 @@ public abstract class HumanoidModelMixin<T extends LivingEntity> {
                 caos$arm(rightArm, aim + wave, head.yRot - 0.1F, wave);
                 caos$arm(leftArm, -1.0F - wave, 0.4F, -0.5F);
             }
+            case FxState.BEAM -> { // duas maos empurrando o feixe
+                caos$arm(rightArm, aim, head.yRot - 0.3F, wave * 0.3F);
+                caos$arm(leftArm, aim, head.yRot + 0.3F, -wave * 0.3F);
+            }
             case FxState.BIRTH -> { // bracos abertos, cabeca para tras
                 caos$arm(rightArm, -0.6F, 0, 1.7F + wave);
                 caos$arm(leftArm, -0.6F, 0, -1.7F - wave);

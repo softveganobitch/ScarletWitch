@@ -57,6 +57,8 @@ public class Vfx {
             FxState.ORBS.clear();
             FxState.IMPACTS.clear();
             FxState.CROWNS.clear();
+            FxState.TIARAS.clear();
+            FxState.SEVERED.clear();
             FxState.runes = java.util.List.of();
             FxState.birthAt = null;
             return;
@@ -189,14 +191,47 @@ public class Vfx {
         }
     }
 
-    /** Aura de fumaca vermelha que envolve o alvo preso. */
-    private static void held(Player p, FxState.Caster c, Entity target, double time, float pt) {
-        Vec3 base = target.getPosition(pt);
-        double height = target.getBbHeight();
-        Vec3 mid = base.add(0, height / 2, 0);
-        for (int side = -1; side <= 1; side += 2) {
-            Vec3 h = hand(p, c, side, pt);
-            for (int i = 0; i < 2; i++) flame(h, mid, 0.012, 0.18, -time * 0.5 + i * 3 + side, 200);
+    private static void band(Vec3 from, Vec3 to, double width, double wave, double phase,
+                             int red, int green, int blue, int alpha) {
+        Vec3 line = to.subtract(from);
+        if (line.lengthSqr() < 0.01) return;
+        Vec3 u = sideOf(line.normalize()), v = u.cross(line.normalize());
+        int steps = (int) Math.max(10, line.length() * 5);
+        Vec3 last = from;
+        for (int i = 1; i <= steps; i++) {
+            double t = (double) i / steps, x = t * line.length() * 3 - phase;
+            double amp = wave * Math.sin(Math.PI * t);
+            Vec3 next = from.add(line.scale(t)).add(u.scale(Math.sin(x) * amp)).add(v.scale(Math.cos(x * 0.8) * amp));
+            double w = width * (1 + 0.3 * Math.sin(x * 2.3));
+            quad(last.add(u.scale(w)), next.add(u.scale(w)), next.subtract(u.scale(w)), last.subtract(u.scale(w)),
+                    red, green, blue, alpha);
+            quad(last.add(v.scale(w)), next.add(v.scale(w)), next.subtract(v.scale(w)), last.subtract(v.scale(w)),
+                    red, green, blue, alpha);
+            last = next;
+        }
+    }
+
+    private static void beam(Player p, FxState.Caster c, double time, float pt) {
+        Vec3 eye = p.getEyePosition(pt), end = eye.add(p.getViewVector(pt).scale(24));
+        var wall = p.level().clip(new net.minecraft.world.level.ClipContext(eye, end,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, p));
+        end = wall.getLocation();
+        var hit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(p.level(), p, eye, end,
+                new net.minecraft.world.phys.AABB(eye, end).inflate(1),
+                e -> e instanceof net.minecraft.world.entity.LivingEntity && !e.isSpectator(), 0.3F);
+        if (hit != null) end = hit.getEntity().getBoundingBox().getCenter();
+        Vec3 start = hand(p, c, 1, pt).lerp(hand(p, c, -1, pt), 0.5);
+        band(start, end, 0.035, 0.02, time * 1.6, 255, 195, 205, 230); // nucleo
+        band(start, end, 0.11, 0.03, time * 1.1, 235, 15, 45, 110);    // halo
+        for (int i = 0; i < 4; i++) {
+            band(start, end, 0.02, 0.22, time * 0.9 + i * 1.57, 230, 12, 40, 200);
+        }
+        sphere(end, 0.18 + 0.05 * Math.sin(time), 255, 60, 90, 130);
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4 + time * 0.3;
+            flame(end, end.add(Math.cos(a) * 0.55, Math.sin(a * 1.7) * 0.45, Math.sin(a) * 0.55),
+                    0.05, 0.12, time + i, 190);
         }
     }
 
@@ -293,20 +328,38 @@ public class Vfx {
         }
     }
 
-    /** Anel de energia preso na cabeca de quem esta sendo controlado. */
+    /** Venda de energia agarrada na cabeca de quem esta sendo controlado. */
     private static void crowns(Minecraft mc, double time, float pt) {
         FxState.CROWNS.forEach((id, ttl) -> {
-            Entity target = mc.level.getEntity(id);
-            if (target == null) return;
-            Vec3 head = target.getPosition(pt).add(0, target.getEyeHeight() + 0.12, 0);
-            double r = target.getBbWidth() * 0.55 + 0.08;
-            Vec3 x = new Vec3(1, 0, 0), z = new Vec3(0, 0, 1);
-            ring(head, x, z, r, r + 0.05, 24, time * 0.1, 220);
-            ring(head.add(0, 0.05, 0), x, z, r + 0.07, r + 0.09, 24, -time * 0.2, 120);
-            for (int i = 0; i < 6; i++) {
-                double a = i * Math.PI / 3 + time * 0.15;
-                Vec3 rim = head.add(Math.cos(a) * r, 0, Math.sin(a) * r);
-                flame(rim, rim.add(0, 0.3, 0), 0.025, 0.08, time * 0.4 + i, 180);
+            if (!(mc.level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity target)) return;
+            double yaw = Math.toRadians(net.minecraft.util.Mth.rotLerp(pt, target.yHeadRotO, target.yHeadRot));
+            Vec3 front = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
+            Vec3 side = new Vec3(Math.cos(yaw), 0, Math.sin(yaw));
+            double half = Math.min(0.34, target.getBbWidth() * 0.45) + 0.02;
+            Vec3 head = target.getPosition(pt).add(0, target.getEyeHeight(), 0);
+            if (target.getBbWidth() > target.getBbHeight() * 0.8) { // cabeca para a frente
+                head = head.add(front.scale(target.getBbWidth() * 0.5));
+            }
+            Vec3[] corner = {
+                    head.add(front.scale(half)).add(side.scale(half)), head.add(front.scale(half)).add(side.scale(-half)),
+                    head.add(front.scale(-half)).add(side.scale(-half)), head.add(front.scale(-half)).add(side.scale(half))};
+            for (int i = 0; i < 4; i++) {
+                Vec3 a = corner[i], b = corner[(i + 1) % 4];
+                for (int k = 0; k < 6; k++) { // faixa ondulante em volta dos olhos
+                    Vec3 p = a.lerp(b, k / 6.0), q = a.lerp(b, (k + 1) / 6.0);
+                    double w0 = 0.07 + 0.025 * Math.sin(time * 0.6 + k + i * 2);
+                    double w1 = 0.07 + 0.025 * Math.sin(time * 0.6 + k + 1 + i * 2);
+                    red(p.add(0, -w0, 0), q.add(0, -w1, 0), q.add(0, w1, 0), p.add(0, w0, 0), 210);
+                    quad(p.add(0, -0.015, 0), q.add(0, -0.015, 0), q.add(0, 0.015, 0), p.add(0, 0.015, 0),
+                            255, 190, 200, 230);
+                }
+            }
+            for (int i = -2; i <= 2; i++) { // dedos de energia segurando a cabeca por tras
+                Vec3 palm = head.add(front.scale(-half - 0.25)).add(0, half + 0.15, 0);
+                Vec3 knuckle = head.add(side.scale(i * half * 0.55)).add(0, half + 0.08, 0);
+                Vec3 tip = head.add(front.scale(half + 0.03)).add(side.scale(i * half * 0.6)).add(0, 0.05, 0);
+                flame(palm, knuckle, 0.04, 0.03, time * 0.3 + i, 230);
+                flame(knuckle, tip, 0.035, 0.02, -time * 0.3 + i, 230);
             }
         });
     }
@@ -378,6 +431,7 @@ public class Vfx {
         FxState.CASTERS.forEach((id, c) -> {
             if (!(mc.level.getEntity(id) instanceof Player p)) return;
             handFire(p, c, time, pt);
+            if (c.pose == FxState.BEAM) beam(p, c, time, pt);
             if (c.pose == FxState.SHIELD) {
                 Vec3 look = p.getViewVector(pt);
                 Vec3 u = sideOf(look), v = u.cross(look);
@@ -392,9 +446,6 @@ public class Vfx {
                     Vec3 rim = center.add(u.scale(Math.cos(a) * 1.05)).add(v.scale(Math.sin(a) * 1.05));
                     flame(rim, center, 0.05, 0.2, time * 0.4 + i, 90);
                 }
-            } else if (c.pose == FxState.HOLD) {
-                Entity target = mc.level.getEntity(c.target);
-                if (target != null) held(p, c, target, time, pt);
             }
         });
         buffers.endBatch(RenderType.lightning());

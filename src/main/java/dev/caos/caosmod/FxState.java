@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Estado visual recebido pelo cliente. Sem classes de cliente aqui. */
 public class FxState {
-    public static final int NONE = 0, CHARGE = 1, CAST = 2, SHIELD = 3, FLOAT = 4, HOLD = 5, DREAM = 6, BIRTH = 7;
+    public static final int NONE = 0, CHARGE = 1, CAST = 2, SHIELD = 3, FLOAT = 4, HOLD = 5, DREAM = 6, BIRTH = 7, BEAM = 8;
 
     public static class Request {
         public int owner, type;
@@ -18,6 +18,8 @@ public class FxState {
         public int type, victimId, casterId;
     }
 
+    public static final java.util.Set<Integer> TIARAS = ConcurrentHashMap.newKeySet();
+    public static final Map<Integer, Integer> SEVERED = new ConcurrentHashMap<>();
     public static final java.util.Queue<Break> BREAKS = new java.util.concurrent.ConcurrentLinkedQueue<>();
     public static final java.util.Queue<Request> REQUESTS = new java.util.concurrent.ConcurrentLinkedQueue<>();
     public static final Map<Integer, Integer> CROWNS = new ConcurrentHashMap<>();

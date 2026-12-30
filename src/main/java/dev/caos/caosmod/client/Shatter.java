@@ -59,6 +59,7 @@ public class Shatter {
         EntityModel<LivingEntity> model;
         ResourceLocation texture;
         List<ModelPart> parts;
+        Limbs.Limb limb;
         List<Tile> tiles;
     }
 
@@ -69,7 +70,12 @@ public class Shatter {
     private static void create(Minecraft mc, FxState.Break request) {
         if (request.type == 3) { // soltou R: os pedacos caem
             for (Effect e : EFFECTS) {
-                if (e.victim == request.victimId && e.releasedAt < 0) e.releasedAt = e.age;
+                if (e.victim == request.victimId && e.type == TEAR && e.releasedAt < 0) {
+                    e.releasedAt = e.age;
+                    Vec3 from = e.pos.add(0, e.height / 2 + 0.5, 0); // chao de verdade embaixo de onde soltou
+                    e.floor = mc.level.clip(new ClipContext(from, from.add(0, -64, 0), ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, net.minecraft.world.phys.shapes.CollisionContext.empty())).getLocation().y;
+                }
             }
             return;
         }
@@ -91,6 +97,11 @@ public class Shatter {
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, living));
         e.floor = ground.getLocation().y;
         pose(e);
+        if (request.type == 4) { // um unico membro caindo
+            e.limb = Limbs.slot(e.model, request.casterId);
+            if (e.limb == null) return;
+            e.releasedAt = 0;
+        }
         if (e.type == DUST) e.tiles = tiles(mc, e);
         if (e.type == TEAR) {
             e.parts = parts(e.model);
@@ -243,11 +254,10 @@ public class Shatter {
             e.previous = e.pos;
             if (e.type == DUST) return e.age > 85;
             if (e.type == IMPLODE) return e.age > 32;
-            if (e.releasedAt >= 0) return e.age - e.releasedAt > 70;
+            if (e.releasedAt >= 0) return e.age - e.releasedAt > 1200; // ficam 1 minuto no chao
             if (mc.level.getEntity(e.caster) instanceof Player p && p.isAlive()) {
                 Vec3 goal = p.getEyePosition().add(p.getLookAngle().scale(e.distance)).add(0, -e.height / 2, 0);
                 e.pos = e.pos.lerp(goal, 0.2);
-                e.floor = Math.min(e.floor, p.getY());
             } else {
                 e.releasedAt = e.age;
             }
@@ -272,6 +282,8 @@ public class Shatter {
             if (e.type == DUST) {
                 float bright = 0.35F + 0.65F * mc.level.getMaxLocalRawBrightness(BlockPos.containing(at.add(0, 1, 0))) / 15F;
                 dust(stack.last().pose(), buffers, e, e.age + pt, bright);
+            } else if (e.limb != null) {
+                limb(stack, buffers, e, e.age + pt, light);
             } else if (e.type == TEAR) {
                 tear(stack, buffers, e, e.age + pt, at, light);
             } else {
@@ -310,7 +322,7 @@ public class Shatter {
         boolean falling = e.releasedAt >= 0;
         float since = falling ? age - e.releasedAt : 0;
         float split = Math.min(1, age / 14F);
-        float shrink = since > 50 ? Math.max(0.01F, 1 - (since - 50) / 20F) : 1;
+        float shrink = since > 1180 ? Math.max(0.01F, 1 - (since - 1180) / 20F) : 1;
         double centerY = 1.501 - e.height / 2;
         double ground = 1.501 + at.y - e.floor - 0.2;
         Random random = new Random(e.victim);
@@ -339,6 +351,29 @@ public class Shatter {
                         part.render(s, vc, Glow.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, color));
             }
             stack.popPose();
+        }
+    }
+
+    private static void limb(PoseStack stack, MultiBufferSource buffers, Effect e, float age, int light) {
+        pose(e);
+        ModelPart first = e.limb.parts().get(0);
+        double height = 1.501;
+        for (ModelPart parent : e.limb.chain()) height -= parent.y / 16.0;
+        height -= first.y / 16.0;
+        double fall = Math.min(age * age * 0.02, Math.max(0, height + e.pos.y - e.floor - 0.15));
+        double slide = Math.min(age, 12) * 0.06 * (e.limb.name().contains("right") ? 1 : -1);
+        double side = Math.toRadians(e.yaw);
+        stack.translate(-Math.cos(side) * slide, -fall, -Math.sin(side) * slide);
+        orient(stack, e);
+        for (ModelPart parent : e.limb.chain()) parent.translateAndRotate(stack);
+        stack.translate(first.x / 16.0, first.y / 16.0, first.z / 16.0);
+        stack.mulPose(Axis.XP.rotationDegrees(Math.min(90, age * 9)));
+        stack.translate(-first.x / 16.0, -first.y / 16.0, -first.z / 16.0);
+        for (ModelPart part : e.limb.parts()) {
+            boolean visible = part.visible;
+            part.visible = true;
+            part.render(stack, buffers.getBuffer(RenderType.entityCutoutNoCull(e.texture)), light, OverlayTexture.NO_OVERLAY);
+            part.visible = visible;
         }
     }
 

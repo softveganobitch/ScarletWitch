@@ -11,7 +11,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public class Net {
-    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2, IMPLODE = 3, TEAR = 4, NEAR = 5, FAR = 6;
+    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2, IMPLODE = 3, TEAR = 4, NEAR = 5, FAR = 6, RIP = 7, TIARA = 8;
 
     public record Action(int action) implements CustomPacketPayload {
         public static final Type<Action> TYPE =
@@ -167,6 +167,19 @@ public class Net {
                 hit.x = b.x; hit.y = b.y; hit.z = b.z;
                 hit.power = msg.power();
                 FxState.IMPACTS.put(msg.entity(), hit);
+            } else if (msg.kind() == 11) { // membros que faltam
+                FxState.SEVERED.put(msg.entity(), (int) msg.power());
+            } else if (msg.kind() == 12) { // tiara
+                if (msg.power() > 0) FxState.TIARAS.add(msg.entity());
+                else FxState.TIARAS.remove(msg.entity());
+            } else if (msg.kind() == 13) { // arrancou um membro agora
+                FxState.SEVERED.put(msg.entity(), (int) msg.power());
+                var broken = new FxState.Break();
+                broken.type = 4;
+                broken.victimId = msg.entity();
+                broken.casterId = (int) a.x; // qual membro
+                broken.victim = ctx.player().level().getEntity(msg.entity());
+                FxState.BREAKS.add(broken);
             } else if (msg.kind() >= 7) { // 7 po, 8 despedacar, 9 implodir, 10 soltar
                 var broken = new FxState.Break();
                 broken.type = msg.kind() - 7;
