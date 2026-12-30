@@ -415,7 +415,7 @@ public class Grimoire {
         if (!Powers.spend(p, d, COST[11])) return;
         ServerLevel level = p.serverLevel();
         for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(12),
-                e -> e != p && e.isAlive() && !(e instanceof AstralForm) && !Powers.protectedPlayer(p, e))) {
+                e -> e != p && e.isAlive() && !Powers.protectedPlayer(p, e))) {
             victim.hurt(level.damageSources().indirectMagic(p, p), Powers.boss(victim) ? 30F : 40F);
             Vec3 push = victim.position().subtract(p.position()).normalize().scale(1.4).add(0, 0.6, 0);
             victim.setDeltaMovement(push);
