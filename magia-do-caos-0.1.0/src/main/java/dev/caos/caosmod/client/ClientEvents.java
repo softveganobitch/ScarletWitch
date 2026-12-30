@@ -149,7 +149,7 @@ public class ClientEvents {
             if (mc.player == null) {
                 latched = false;
                 wasDown = false;
-                Net.hex = new Net.HexInfo(false, 0, 0);
+                Net.hex = new Net.HexInfo(false, 0, 0, 0, -1, 0, "");
                 Net.dream = -1;
                 dreaming = false;
                 Net.client = new Net.Sync(0, 0, 0, 0, 100, 0);

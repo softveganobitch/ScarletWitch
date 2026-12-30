@@ -21,6 +21,8 @@ public class Reality extends SavedData {
         String dim = "";
         int x, z;
         boolean trap;
+        int y = 64, weather;
+        int time = -1;
         String biome = "";
         final Set<UUID> inside = new HashSet<>();
 
@@ -52,6 +54,9 @@ public class Reality extends SavedData {
             h.dim = c.getString("dim");
             h.x = c.getInt("x");
             h.z = c.getInt("z");
+            if (c.contains("y")) h.y = c.getInt("y");
+            if (c.contains("time")) h.time = c.getInt("time");
+            h.weather = c.getInt("weather");
             h.trap = c.getBoolean("trap");
             h.biome = c.getString("biome");
             r.hexes.put(c.getUUID("owner"), h);
@@ -83,6 +88,9 @@ public class Reality extends SavedData {
             c.putString("dim", h.dim);
             c.putInt("x", h.x);
             c.putInt("z", h.z);
+            c.putInt("y", h.y);
+            c.putInt("time", h.time);
+            c.putInt("weather", h.weather);
             c.putBoolean("trap", h.trap);
             c.putString("biome", h.biome);
             hexList.add(c);
@@ -124,6 +132,7 @@ public class Reality extends SavedData {
         h.dim = dim;
         h.x = p.getBlockX();
         h.z = p.getBlockZ();
+        h.y = p.getBlockY();
         r.hexes.put(p.getUUID(), h);
         r.setDirty();
         return true;
@@ -196,7 +205,7 @@ public class Reality extends SavedData {
     }
 
     private void playerTick(ServerPlayer p, long time) {
-        Net.HexInfo info = new Net.HexInfo(false, 0, 0);
+        Net.HexInfo info = new Net.HexInfo(false, 0, 0, 0, -1, 0, "");
         double best = Double.MAX_VALUE;
         for (var entry : hexes.entrySet()) {
             Hex h = entry.getValue();
@@ -204,7 +213,7 @@ public class Reality extends SavedData {
             double dist = Math.hypot(p.getX() - h.x, p.getZ() - h.z);
             if (Math.abs(dist - HALF) < best) {
                 best = Math.abs(dist - HALF);
-                info = new Net.HexInfo(true, h.x, h.z);
+                info = new Net.HexInfo(true, h.x, h.y, h.z, h.time, h.weather, h.biome);
             }
             boolean captive = h.trap && !entry.getKey().equals(p.getUUID())
                     && !p.isCreative() && !p.isSpectator();

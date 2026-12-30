@@ -32,10 +32,6 @@ public class HexCommands {
         return 1;
     }
 
-    private static int world(CommandContext<CommandSourceStack> c, String command) throws CommandSyntaxException {
-        return inHex(c, (p, r, h) -> p.server.getCommands().performPrefixedCommand(
-                p.createCommandSourceStack().withPermission(2), command));
-    }
 
     static void register(RegisterCommandsEvent e) {
         e.getDispatcher().register(Commands.literal("hex")
@@ -60,10 +56,10 @@ public class HexCommands {
                                     ResourceKey<?> key = c.getArgument("nome", ResourceKey.class);
                                     return inHex(c, (p, r, h) -> Shaper.structure(p, h, key));
                                 })))
-                .then(Commands.literal("dia").executes(c -> world(c, "time set day")))
-                .then(Commands.literal("noite").executes(c -> world(c, "time set night")))
-                .then(Commands.literal("sol").executes(c -> world(c, "weather clear")))
-                .then(Commands.literal("chuva").executes(c -> world(c, "weather rain")))
+                .then(Commands.literal("dia").executes(c -> inHex(c, (p, r, h) -> h.time = 6000)))
+                .then(Commands.literal("noite").executes(c -> inHex(c, (p, r, h) -> h.time = 18000)))
+                .then(Commands.literal("sol").executes(c -> inHex(c, (p, r, h) -> h.weather = 1)))
+                .then(Commands.literal("chuva").executes(c -> inHex(c, (p, r, h) -> h.weather = 2)))
                 .then(Commands.literal("prender").executes(c -> inHex(c, (p, r, h) -> {
                     h.trap = !h.trap;
                     p.sendSystemMessage(Component.translatable(h.trap ? "caosmod.prende" : "caosmod.libera"));

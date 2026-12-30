@@ -235,6 +235,140 @@ public class Vfx {
         }
     }
 
+    // ---------- visao de fora e cenario de dentro ----------
+    private static void solid(VertexConsumer vc, Vec3 a, Vec3 b, Vec3 c, Vec3 d, int rgb) {
+        for (Vec3 v : new Vec3[] {a, b, c, d}) {
+            vc.addVertex(m, (float) v.x, (float) v.y, (float) v.z)
+                    .setColor((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
+        }
+    }
+
+    private static Vec3 rim(Net.HexInfo h, double angle, double radius, double y) {
+        return new Vec3(h.x() + Math.cos(angle) * radius, y, h.z() + Math.sin(angle) * radius);
+    }
+
+    /** Domo opaco: quem esta fora nao ve nada do que acontece dentro. */
+    private static void shell(VertexConsumer vc, Net.HexInfo h, double radius, double time) {
+        int slices = 96;
+        double bottom = h.y() - 64, shoulder = h.y() + 30, height = 50;
+        for (int i = 0; i < slices; i++) {
+            double a = Math.PI * 2 * i / slices, b = Math.PI * 2 * (i + 1) / slices;
+            for (int row = 0; row < 18; row++) {
+                double y0, y1, r0 = radius, r1 = radius;
+                if (row < 10) {
+                    y0 = bottom + (shoulder - bottom) * row / 10;
+                    y1 = bottom + (shoulder - bottom) * (row + 1) / 10;
+                } else {
+                    double t0 = (row - 10) / 8.0 * Math.PI / 2, t1 = (row - 9) / 8.0 * Math.PI / 2;
+                    y0 = shoulder + Math.sin(t0) * height;
+                    y1 = shoulder + Math.sin(t1) * height;
+                    r0 = radius * Math.cos(t0);
+                    r1 = radius * Math.cos(t1);
+                }
+                double glow = 0.5 + 0.5 * Math.sin(time * 0.06 + i * 0.4 + row * 0.9);
+                boolean flicker = Math.floorMod(i * 7349 + row * 1931 + (int) (time / 3) * 877, 211) == 0;
+                int rgb = flicker ? 0xE0808C : ((int) (60 + 70 * glow) << 16) | ((int) (4 + 8 * glow) << 8)
+                        | (int) (18 + 18 * glow);
+                solid(vc, rim(h, a, r0, y0), rim(h, b, r0, y0), rim(h, b, r1, y1), rim(h, a, r1, y1), rgb);
+            }
+        }
+    }
+
+    private static int shade(int rgb, float factor) {
+        return ((int) (((rgb >> 16) & 255) * factor) << 16) | ((int) (((rgb >> 8) & 255) * factor) << 8)
+                | (int) ((rgb & 255) * factor);
+    }
+
+    /** Ilusao pintada na borda: o horizonte continua no bioma escolhido. */
+    private static void scenery(VertexConsumer vc, Net.HexInfo h, double radius, float light) {
+        String id = h.biome();
+        int ground = 0x5E9D34, far = 0x8FB4C8, leaf = 0x3C7A28, trunk = 0x6B5130, snow = 0;
+        int tree = 1; // 0 nada, 1 carvalho, 2 pinheiro, 3 cacto, 4 acacia, 5 cogumelo
+        double hill = 7;
+        if (id.contains("desert") || id.contains("beach")) {
+            ground = 0xDBCF8E; far = 0xE3CFA8; leaf = 0x4F8A32; tree = 3; hill = 4;
+        } else if (id.contains("badlands")) {
+            ground = 0xB4602A; far = 0xC98A66; tree = 3; hill = 13;
+        } else if (id.contains("snow") || id.contains("frozen") || id.contains("ice") || id.contains("peaks")
+                || id.contains("grove") || id.contains("slopes")) {
+            ground = 0xE8F0F4; far = 0x9DB4CC; leaf = 0x3E6650; tree = 2; snow = 0xF4F8FC; hill = 14;
+        } else if (id.contains("taiga")) {
+            ground = 0x4F7A45; far = 0x7C9AA8; leaf = 0x2F5A3A; tree = 2; hill = 10;
+        } else if (id.contains("jungle")) {
+            ground = 0x3F9A1E; far = 0x6FA38C; leaf = 0x1F6E12; hill = 10;
+        } else if (id.contains("savanna")) {
+            ground = 0xB5AD52; far = 0xC2BC9A; leaf = 0x7C8A2C; tree = 4; hill = 5;
+        } else if (id.contains("swamp")) {
+            ground = 0x5A6B38; far = 0x7D8F80; leaf = 0x44582C; hill = 3;
+        } else if (id.contains("mushroom")) {
+            ground = 0x776A72; far = 0x9A93A8; leaf = 0xB0302A; trunk = 0xD8CFC0; tree = 5;
+        } else if (id.contains("ocean") || id.contains("river")) {
+            ground = 0x2F5FB0; far = 0x7DA8D8; tree = 0; hill = 1;
+        } else if (id.contains("cherry")) {
+            ground = 0x74B04A; far = 0xC6A8BC; leaf = 0xF0A0C0;
+        } else if (id.contains("crimson") || id.contains("nether")) {
+            ground = 0x6E2424; far = 0x3A1012; leaf = 0x8E1A1A; trunk = 0x5C1E30; tree = 5; hill = 12;
+        } else if (id.contains("warped")) {
+            ground = 0x23605C; far = 0x1C2A34; leaf = 0x169C8E; trunk = 0x3A2C48; tree = 5; hill = 12;
+        } else if (id.contains("soul") || id.contains("basalt")) {
+            ground = 0x55453A; far = 0x23282C; tree = 0; hill = 12;
+        } else if (id.contains("end")) {
+            ground = 0xDADC9C; far = 0x2A1E38; leaf = 0x1A1026; trunk = 0x1A1026; hill = 6;
+        } else if (id.contains("plains") || id.contains("meadow")) {
+            hill = 4;
+        }
+        int columns = 240;
+        double step = Math.PI * 2 / columns;
+        for (int i = 0; i < columns; i++) {
+            double a = i * step, b = (i + 1) * step;
+            // camada distante (azulada) e camada proxima, em degraus como blocos
+            double back = Math.round(hill * (1.3 + 0.55 * Math.sin(a * 5 + 1.7) + 0.35 * Math.sin(a * 11)));
+            double front = Math.round(hill * (0.6 + 0.3 * Math.sin(a * 7) + 0.2 * Math.sin(a * 17 + 2)));
+            column(vc, h, radius, a, b, h.y() - 64, h.y() + back, shade(far, light));
+            if (snow != 0 && back > hill * 1.4) {
+                column(vc, h, radius - 0.05, a, b, h.y() + back - 3, h.y() + back, shade(snow, light));
+            }
+            column(vc, h, radius - 0.1, a, b, h.y() - 64, h.y() + front, shade(ground, 0.8F * light));
+            column(vc, h, radius - 0.15, a, b, h.y() + front - 1, h.y() + front, shade(ground, light));
+        }
+        for (int i = 0; i < columns && tree != 0; i += 6) {
+            if (Math.floorMod(i * 31, 7) < 2) continue;
+            double a = i * step;
+            double base = h.y() + Math.round(hill * (0.6 + 0.3 * Math.sin(a * 7) + 0.2 * Math.sin(a * 17 + 2)));
+            int tall = 3 + Math.floorMod(i * 13, 4);
+            double r = radius - 0.2, block = step * 0.5;
+            if (tree == 3) {
+                column(vc, h, r, a, a + block, base, base + tall, shade(leaf, light));
+                column(vc, h, r, a - block, a, base + 2, base + 3, shade(leaf, light));
+                column(vc, h, r, a + block, a + 2 * block, base + tall - 2, base + tall - 1, shade(leaf, light));
+                continue;
+            }
+            column(vc, h, r, a, a + block, base, base + tall, shade(trunk, light));
+            double top = base + tall, middle = a + block / 2;
+            if (tree == 2) {
+                for (int layer = 0; layer < 4; layer++) {
+                    double w = block * (2.6 - layer * 0.6);
+                    column(vc, h, r - 0.05, middle - w, middle + w, top - 2 + layer * 1.3, top - 0.9 + layer * 1.3,
+                            shade(leaf, light));
+                }
+            } else if (tree == 4) {
+                column(vc, h, r - 0.05, middle - block * 4, middle + block * 4, top, top + 1.5, shade(leaf, light));
+            } else if (tree == 5) {
+                column(vc, h, r - 0.05, middle - block * 3, middle + block * 3, top, top + 2, shade(leaf, light));
+            } else {
+                column(vc, h, r - 0.05, middle - block * 3, middle + block * 3, top - 1, top + 1.5, shade(leaf, light));
+                column(vc, h, r - 0.05, middle - block * 1.7, middle + block * 1.7, top + 1.5, top + 3,
+                        shade(leaf, light));
+            }
+        }
+    }
+
+    private static void column(VertexConsumer vc, Net.HexInfo h, double radius, double a, double b,
+                               double bottom, double top, int rgb) {
+        solid(vc, rim(h, a, radius, bottom), rim(h, b, radius, bottom), rim(h, b, radius, top),
+                rim(h, a, radius, top), rgb);
+    }
+
     /** Parede do Hex: favos vermelhos, linhas de varredura e chiado de TV. */
     private static void hexWall(Player viewer, double time) {
         Net.HexInfo h = Net.hex;
@@ -401,6 +535,23 @@ public class Vfx {
         var buffers = mc.renderBuffers().bufferSource();
         vc = buffers.getBuffer(RenderType.lightning());
 
+        Net.HexInfo dome = Net.hex;
+        if (dome.on()) {
+            double grow = FxState.birthAt != null ? Math.min(1, FxState.birthAge / 90.0) : 1;
+            double radius = Math.max(3, Reality.HALF * grow * grow * (3 - 2 * grow));
+            boolean outside = Math.hypot(cam.x - dome.x(), cam.z - dome.z()) > radius;
+            if (outside || !dome.biome().isEmpty()) {
+                VertexConsumer painted = buffers.getBuffer(RenderType.debugQuads());
+                if (outside) {
+                    shell(painted, dome, radius, time);
+                } else {
+                    float light = 0.3F + 0.7F * Math.max(0, Math.min(1, (mc.level.getSkyDarken(pt) - 0.2F) / 0.8F));
+                    scenery(painted, dome, radius - 0.1, light);
+                }
+                buffers.endBatch(RenderType.debugQuads());
+                vc = buffers.getBuffer(RenderType.lightning());
+            }
+        }
         hexWall(mc.player, time);
         birth(time);
         runes(time);

@@ -42,14 +42,22 @@ public class Net {
         public Type<Sync> type() { return TYPE; }
     }
 
-    public record HexInfo(boolean on, int x, int z) implements CustomPacketPayload {
+    public record HexInfo(boolean on, int x, int y, int z, int time, int weather, String biome)
+            implements CustomPacketPayload {
         public static final Type<HexInfo> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "hex"));
-        public static final StreamCodec<ByteBuf, HexInfo> CODEC = StreamCodec.composite(
-                ByteBufCodecs.BOOL, HexInfo::on,
-                ByteBufCodecs.VAR_INT, HexInfo::x,
-                ByteBufCodecs.VAR_INT, HexInfo::z,
-                HexInfo::new);
+        public static final StreamCodec<ByteBuf, HexInfo> CODEC = StreamCodec.of((buf, h) -> {
+            ByteBufCodecs.BOOL.encode(buf, h.on());
+            ByteBufCodecs.VAR_INT.encode(buf, h.x());
+            ByteBufCodecs.VAR_INT.encode(buf, h.y());
+            ByteBufCodecs.VAR_INT.encode(buf, h.z());
+            ByteBufCodecs.VAR_INT.encode(buf, h.time());
+            ByteBufCodecs.VAR_INT.encode(buf, h.weather());
+            ByteBufCodecs.STRING_UTF8.encode(buf, h.biome());
+        }, buf -> new HexInfo(ByteBufCodecs.BOOL.decode(buf), ByteBufCodecs.VAR_INT.decode(buf),
+                ByteBufCodecs.VAR_INT.decode(buf), ByteBufCodecs.VAR_INT.decode(buf),
+                ByteBufCodecs.VAR_INT.decode(buf), ByteBufCodecs.VAR_INT.decode(buf),
+                ByteBufCodecs.STRING_UTF8.decode(buf)));
 
         @Override
         public Type<HexInfo> type() { return TYPE; }
@@ -134,7 +142,7 @@ public class Net {
 
     public static volatile int dream = -1;
 
-    public static volatile HexInfo hex = new HexInfo(false, 0, 0);
+    public static volatile HexInfo hex = new HexInfo(false, 0, 0, 0, -1, 0, "");
 
     /** Last state received by the client (read by the HUD). */
     public static volatile Sync client = new Sync(0, 0, 0, 0, 100, 0);

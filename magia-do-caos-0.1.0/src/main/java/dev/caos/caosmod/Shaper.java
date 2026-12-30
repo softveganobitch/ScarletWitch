@@ -87,6 +87,7 @@ public class Shaper {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int x = h.x - Reality.HALF; x < h.x + Reality.HALF; x++) {
             for (int z = h.z - Reality.HALF; z < h.z + Reality.HALF; z++) {
+                if (Math.hypot(x + 0.5 - h.x, z + 0.5 - h.z) > Reality.HALF - 0.5) continue;
                 int y = level.getChunk(x >> 4, z >> 4).getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
                 pos.set(x, y, z);
                 while (y > level.getMinBuildHeight()) {
@@ -108,7 +109,7 @@ public class Shaper {
             for (int cz = (h.z - Reality.HALF) >> 4; cz <= (h.z + Reality.HALF - 1) >> 4; cz++) {
                 LevelChunk chunk = level.getChunk(cx, cz);
                 chunk.fillBiomesFromNoise((qx, qy, qz, s) ->
-                        Math.abs(qx * 4 + 2 - h.x) <= Reality.HALF && Math.abs(qz * 4 + 2 - h.z) <= Reality.HALF
+                        Math.hypot(qx * 4 + 2 - h.x, qz * 4 + 2 - h.z) <= Reality.HALF
                                 ? biome : chunk.getNoiseBiome(qx, qy, qz), sampler);
                 chunk.setUnsaved(true);
                 chunks.add(chunk);
