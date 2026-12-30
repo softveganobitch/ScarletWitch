@@ -34,6 +34,9 @@ public class Net {
                 ByteBufCodecs.VAR_INT, Sync::power,
                 Sync::new);
 
+        public int tier() { return level & 15; }
+        public int corruption() { return level >> 4; }
+
         @Override
         public Type<Sync> type() { return TYPE; }
     }
@@ -51,6 +54,33 @@ public class Net {
         public Type<HexInfo> type() { return TYPE; }
     }
 
+    public record Dream(int entity) implements CustomPacketPayload {
+        public static final Type<Dream> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "dream"));
+        public static final StreamCodec<ByteBuf, Dream> CODEC =
+                ByteBufCodecs.VAR_INT.map(Dream::new, Dream::entity);
+
+        @Override
+        public Type<Dream> type() { return TYPE; }
+    }
+
+    public record DreamInput(float forward, float strafe, boolean jump, boolean attack)
+            implements CustomPacketPayload {
+        public static final Type<DreamInput> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "dream_input"));
+        public static final StreamCodec<ByteBuf, DreamInput> CODEC = StreamCodec.composite(
+                ByteBufCodecs.FLOAT, DreamInput::forward,
+                ByteBufCodecs.FLOAT, DreamInput::strafe,
+                ByteBufCodecs.BOOL, DreamInput::jump,
+                ByteBufCodecs.BOOL, DreamInput::attack,
+                DreamInput::new);
+
+        @Override
+        public Type<DreamInput> type() { return TYPE; }
+    }
+
+    public static volatile int dream = -1;
+
     public static volatile HexInfo hex = new HexInfo(false, 0, 0);
 
     /** Last state received by the client (read by the HUD). */
@@ -61,6 +91,10 @@ public class Net {
         registrar.playToServer(Action.TYPE, Action.CODEC, (msg, ctx) -> {
             if (ctx.player() instanceof ServerPlayer player) Powers.handle(player, msg.action());
         });
+        registrar.playToClient(Dream.TYPE, Dream.CODEC, (msg, ctx) -> dream = msg.entity());
+        registrar.playToServer(DreamInput.TYPE, DreamInput.CODEC, (msg, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer player) Dark.input(player, msg);
+        });
         registrar.playToClient(Sync.TYPE, Sync.CODEC, (msg, ctx) -> client = msg);
         registrar.playToClient(HexInfo.TYPE, HexInfo.CODEC, (msg, ctx) -> hex = msg);
     }
@@ -68,7 +102,7 @@ public class Net {
     public static void sync(ServerPlayer player) {
         ChaosData d = player.getData(CaosMod.DATA);
         PacketDistributor.sendToPlayer(player,
-                new Sync(d.level, d.xp, d.xpNeeded(), d.energy, d.maxEnergy(),
+                new Sync(d.level + 16 * d.corruption, d.xp, d.xpNeeded(), d.energy, d.maxEnergy(),
                         d.power + (Powers.isLevitating(player) ? 16 : 0)));
     }
 }

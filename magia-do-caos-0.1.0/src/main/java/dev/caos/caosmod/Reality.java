@@ -21,6 +21,7 @@ public class Reality extends SavedData {
         String dim = "";
         int x, z;
         boolean trap;
+        String biome = "";
         final Set<UUID> inside = new HashSet<>();
 
         boolean contains(ServerPlayer p) {
@@ -52,6 +53,7 @@ public class Reality extends SavedData {
             h.x = c.getInt("x");
             h.z = c.getInt("z");
             h.trap = c.getBoolean("trap");
+            h.biome = c.getString("biome");
             r.hexes.put(c.getUUID("owner"), h);
         }
         for (Tag t : tag.getList("runes", Tag.TAG_COMPOUND)) {
@@ -82,6 +84,7 @@ public class Reality extends SavedData {
             c.putInt("x", h.x);
             c.putInt("z", h.z);
             c.putBoolean("trap", h.trap);
+            c.putString("biome", h.biome);
             hexList.add(c);
         });
         tag.put("hexes", hexList);
@@ -131,7 +134,7 @@ public class Reality extends SavedData {
         Hex h = r.hexes.remove(p.getUUID());
         if (h == null) return false;
         for (ServerLevel level : p.server.getAllLevels()) {
-            if (dimOf(level).equals(h.dim)) Snapshot.restore(level, p.getUUID(), h.x, h.z);
+            if (dimOf(level).equals(h.dim)) Snapshot.restore(level, p.getUUID(), h.x, h.z, false);
         }
         r.setDirty();
         return true;

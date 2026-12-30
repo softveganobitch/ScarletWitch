@@ -9,6 +9,7 @@ public class ChaosData {
 
     public int level, xp, energy, power;
     public boolean challenge;
+    public int corruption;
 
     public ChaosData() {}
 
@@ -25,8 +26,13 @@ public class ChaosData {
             Codec.INT.fieldOf("xp").forGetter(d -> d.xp),
             Codec.INT.fieldOf("energy").forGetter(d -> d.energy),
             Codec.INT.fieldOf("power").forGetter(d -> d.power),
-            Codec.BOOL.fieldOf("challenge").forGetter(d -> d.challenge)
-    ).apply(i, ChaosData::new));
+            Codec.BOOL.fieldOf("challenge").forGetter(d -> d.challenge),
+            Codec.INT.optionalFieldOf("corruption", 0).forGetter(d -> d.corruption)
+    ).apply(i, (level, xp, energy, power, challenge, corruption) -> {
+        ChaosData data = new ChaosData(level, xp, energy, power, challenge);
+        data.corruption = corruption;
+        return data;
+    }));
 
     public int maxEnergy() {
         return 100 + Math.max(0, level - 1) * 50;
@@ -41,6 +47,7 @@ public class ChaosData {
         xp = 0;
         challenge = false;
         power = 0;
+        corruption = 0;
         energy = level == 0 ? 0 : maxEnergy();
     }
 }

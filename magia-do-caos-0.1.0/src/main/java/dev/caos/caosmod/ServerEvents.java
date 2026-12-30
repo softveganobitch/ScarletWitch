@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.monster.Evoker;
 import net.minecraft.world.entity.monster.Ravager;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
@@ -40,7 +41,8 @@ public class ServerEvents {
         if (e.getSource().getEntity() instanceof ServerPlayer p) {
             int level = p.getData(CaosMod.DATA).level;
             if ((level == 1 && e.getEntity() instanceof Evoker) || (level == 2 && e.getEntity() instanceof Ravager)
-                    || (level == 3 && e.getEntity() instanceof WitherBoss)) {
+                    || (level == 3 && e.getEntity() instanceof WitherBoss)
+                    || (level == 4 && e.getEntity() instanceof Warden)) {
                 Progression.completeChallenge(p);
             }
         }
@@ -70,6 +72,11 @@ public class ServerEvents {
     static void serverTick(ServerTickEvent.Post e) {
         Reality.tick(e.getServer());
         Dust.tick();
+    }
+
+    @SubscribeEvent
+    static void hurtWhileDreaming(LivingIncomingDamageEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Dark.stop(p); // o corpo apanhou: acorda
     }
 
     private interface Change {

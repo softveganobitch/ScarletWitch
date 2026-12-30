@@ -50,9 +50,10 @@ public class Powers {
 
         if (action == Net.CYCLE) {
             drop(p);
+            Dark.stop(p);
             CHARGING.remove(p.getUUID());
             SHIELD.remove(p.getUUID());
-            int count = d.level >= 4 ? 10 : d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2;
+            int count = d.level >= 5 ? 12 : d.level >= 4 ? 10 : d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2;
             d.power = (d.power + (p.isShiftKeyDown() ? count - 1 : 1)) % count; // shift volta
             Net.sync(p);
         } else if (action == Net.PRESS && Reality.blockedByRunes(p)) {
@@ -77,7 +78,11 @@ public class Powers {
                 }
                 Net.sync(p);
             }
-        } else if (d.power >= 7 && d.level >= 4) {
+        } else if (action == Net.PRESS && d.corruption > 60 && !Dark.isWalking(p) && p.getRandom().nextFloat() < 0.15F) {
+            p.displayClientMessage(Component.translatable("caosmod.falhou"), true);
+        } else if (d.power >= 10 && d.level >= 5) {
+            if (action == Net.PRESS) Dark.use(p, d);
+        } else if (d.power >= 7 && d.power <= 9 && d.level >= 4) {
             if (action == Net.PRESS) Zones.use(p, d);
         } else if (d.power >= 4 && d.power <= 6 && d.level >= 3) {
             if (action == Net.PRESS) Mind.use(p, d);
@@ -197,6 +202,7 @@ public class Powers {
         if (LEVITATING.remove(p.getUUID())) p.removeEffect(MobEffects.LEVITATION);
         GLIDING.remove(p.getUUID());
         Mind.release(p);
+        Dark.stop(p);
         CHARGING.remove(p.getUUID());
     }
 
@@ -241,6 +247,7 @@ public class Powers {
             }
         }
         Mind.tick(p);
+        Dark.tick(p);
         Entity e = HELD.get(p.getUUID());
         if (e != null) {
             if (!e.isAlive() || e.level() != p.level() || e.distanceTo(p) > RANGE + 8 || d.energy <= 0) {

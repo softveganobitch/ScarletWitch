@@ -87,7 +87,7 @@ public class Snapshot {
         }
     }
 
-    static void restore(ServerLevel level, UUID owner, int x, int z) {
+    static void restore(ServerLevel level, UUID owner, int x, int z, boolean keep) {
         Path path = file(level, owner);
         if (!Files.exists(path)) return;
         CompoundTag root;
@@ -154,6 +154,7 @@ public class Snapshot {
                 p.teleportTo(p.getX(), top, p.getZ());
             }
         }
+        if (keep) return;
         try {
             Files.delete(path);
         } catch (IOException ignored) {

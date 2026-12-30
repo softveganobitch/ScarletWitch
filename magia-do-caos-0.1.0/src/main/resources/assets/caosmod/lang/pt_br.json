@@ -31,5 +31,11 @@
  "caosmod.libera": "O Hex não prende mais ninguém.",
  "key.caosmod.menu": "Menu do Hex",
  "caosmod.hex_falhou": "Não dá para criar um Hex aqui (há outro perto).",
- "caosmod.sem_construcao": "Essa construção não pôde ser gerada aqui. Mire em outro lugar."
+ "caosmod.sem_construcao": "Essa construção não pôde ser gerada aqui. Mire em outro lugar.",
+ "caosmod.companheiro": "Companheiro do Caos",
+ "caosmod.dreamwalk": "Dreamwalking",
+ "caosmod.limite": "Você já tem dois companheiros.",
+ "caosmod.sem_alvo": "Mire em uma criatura.",
+ "caosmod.falhou": "A corrupção fez a magia falhar.",
+ "caosmod.corrupcao": "Corrupção %s%%"
 }

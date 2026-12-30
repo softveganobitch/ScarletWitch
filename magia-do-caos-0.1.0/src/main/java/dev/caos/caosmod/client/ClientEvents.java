@@ -11,6 +11,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -39,14 +41,19 @@ public class ClientEvents {
             e.registerAboveAll(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "hud"), (g, delta) -> {
                 Net.Sync s = Net.client;
                 Minecraft mc = Minecraft.getInstance();
-                if (s.level() < 1 || mc.options.hideGui) return;
+                if (s.tier() < 1 || mc.options.hideGui) return;
+                if (s.corruption() > 20) {
+                    g.fill(0, 0, g.guiWidth(), g.guiHeight(), (s.corruption() - 20) << 24 | 0x140006);
+                    g.drawString(mc.font, Component.translatable("caosmod.corrupcao", s.corruption()),
+                            8, g.guiHeight() - 52, 0xFFB03060);
+                }
                 int x = 8, y = g.guiHeight() - 30;
                 g.fill(x, y, x + 102, y + 8, 0xAA000000);
                 g.fill(x + 1, y + 1, x + 1 + 100 * s.energy() / Math.max(1, s.max()), y + 7, 0xFFD0102A);
-                String[] names = {"rajada", "telecinese", "escudo", "levitacao", "leitura_mental", "ilusao", "controle", "desintegracao", "runas", "hex"};
+                String[] names = {"rajada", "telecinese", "escudo", "levitacao", "leitura_mental", "ilusao", "controle", "desintegracao", "runas", "hex", "companheiro", "dreamwalk"};
                 Component power = Component.translatable("caosmod." + names[s.power() & 15]);
                 g.drawString(mc.font, power, x, y - 11, 0xFFFF5566);
-                g.drawString(mc.font, Component.translatable("caosmod.hud", s.level(), s.xp(), s.needed()),
+                g.drawString(mc.font, Component.translatable("caosmod.hud", s.tier(), s.xp(), s.needed()),
                         x, y + 11, 0xFFFFFFFF);
             });
         }
@@ -54,7 +61,31 @@ public class ClientEvents {
 
     @EventBusSubscriber(modid = CaosMod.ID, value = Dist.CLIENT)
     public static class Input {
-        private static boolean wasDown;
+        private static boolean wasDown, dreaming, attack;
+        private static float forward, strafe;
+        private static boolean jump;
+
+        /** Enquanto sonha, o teclado move a criatura e o corpo fica parado. */
+        @SubscribeEvent
+        static void movement(MovementInputUpdateEvent e) {
+            if (Net.dream < 0) return;
+            var in = e.getInput();
+            forward = in.forwardImpulse;
+            strafe = in.leftImpulse;
+            jump = in.jumping;
+            in.forwardImpulse = 0;
+            in.leftImpulse = 0;
+            in.jumping = false;
+            in.shiftKeyDown = false;
+        }
+
+        @SubscribeEvent
+        static void click(InputEvent.InteractionKeyMappingTriggered e) {
+            if (Net.dream < 0) return;
+            if (e.isAttack()) attack = true;
+            e.setCanceled(true);
+            e.setSwingHand(false);
+        }
 
         /** Desenha a parede do domo perto do jogador. */
         private static void drawDome(Minecraft mc) {
@@ -81,12 +112,27 @@ public class ClientEvents {
             if (mc.player == null) {
                 wasDown = false;
                 Net.hex = new Net.HexInfo(false, 0, 0);
+                Net.dream = -1;
+                dreaming = false;
                 Net.client = new Net.Sync(0, 0, 0, 0, 100, 0);
                 return;
             }
             drawDome(mc);
+            var seen = Net.dream < 0 || mc.level == null ? null : mc.level.getEntity(Net.dream);
+            if (seen != null) {
+                if (mc.getCameraEntity() != seen) mc.setCameraEntity(seen);
+                seen.setYRot(mc.player.getYRot());
+                seen.setXRot(mc.player.getXRot());
+                seen.setYHeadRot(mc.player.getYRot());
+                PacketDistributor.sendToServer(new Net.DreamInput(forward, strafe, jump, attack));
+                attack = false;
+                dreaming = true;
+            } else if (dreaming) {
+                mc.setCameraEntity(mc.player);
+                dreaming = false;
+            }
             while (MENU.consumeClick()) {
-                if (mc.screen == null && Net.client.level() >= 4) mc.setScreen(new HexScreen());
+                if (mc.screen == null && Net.client.tier() >= 4) mc.setScreen(new HexScreen());
             }
             while (CYCLE.consumeClick()) PacketDistributor.sendToServer(new Net.Action(Net.CYCLE));
             // levitacao: pulo sobe, shift desce, sem nada fica parado no ar
@@ -94,7 +140,7 @@ public class ClientEvents {
                 var v = mc.player.getDeltaMovement();
                 double y = mc.options.keyJump.isDown() ? 0.25 : mc.options.keyShift.isDown() ? -0.25 : 0;
                 if (mc.options.keySprint.isDown() && mc.options.keyUp.isDown()) {
-                    mc.player.setDeltaMovement(mc.player.getLookAngle().scale(Net.client.level() >= 4 ? 1.3 : 0.8)); // voo rapido
+                    mc.player.setDeltaMovement(mc.player.getLookAngle().scale(Net.client.tier() >= 4 ? 1.3 : 0.8)); // voo rapido
                 } else {
                     mc.player.setDeltaMovement(v.x, y, v.z);
                 }

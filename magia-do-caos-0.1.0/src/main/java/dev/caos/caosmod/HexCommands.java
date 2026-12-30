@@ -43,7 +43,7 @@ public class HexCommands {
                         .then(Commands.argument("bioma", ResourceArgument.resource(e.getBuildContext(), Registries.BIOME))
                                 .executes(c -> {
                                     var biome = ResourceArgument.getResource(c, "bioma", Registries.BIOME);
-                                    return inHex(c, (p, r, h) -> Shaper.biome(p, h, biome));
+                                    return inHex(c, (p, r, h) -> Shaper.newBiome(p, h, biome));
                                 })))
                 .then(Commands.literal("construir").executes(c -> inHex(c, (p, r, h) -> {
                     Integer old = r.building.remove(p.getUUID());

@@ -10,6 +10,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
@@ -49,7 +50,13 @@ public class Shaper {
                 || s.is(Blocks.BASALT) || s.is(Blocks.END_STONE);
     }
 
-    static void biome(ServerPlayer p, Reality.Hex h, Holder<Biome> biome) {
+    static void newBiome(ServerPlayer p, Reality.Hex h, Holder<Biome> biome) {
+        Snapshot.restore(p.serverLevel(), p.getUUID(), h.x, h.z, true);
+        h.biome = biome.unwrapKey().map(k -> k.location().toString()).orElse("");
+        biome(p, h, biome);
+    }
+
+    private static void biome(ServerPlayer p, Reality.Hex h, Holder<Biome> biome) {
         ServerLevel level = p.serverLevel();
         BlockState top = Blocks.GRASS_BLOCK.defaultBlockState();
         BlockState under = Blocks.DIRT.defaultBlockState();
@@ -132,6 +139,14 @@ public class Shaper {
         Structure structure = found.get();
         BlockPos at = p.pick(64, 1F, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                 ? hit.getBlockPos() : p.blockPosition();
+        // apaga a construcao anterior e mantem o bioma escolhido
+        Snapshot.restore(level, p.getUUID(), h.x, h.z, true);
+        if (!h.biome.isEmpty()) {
+            level.registryAccess().registryOrThrow(Registries.BIOME)
+                    .getHolder(ResourceKey.create(Registries.BIOME, ResourceLocation.parse(h.biome)))
+                    .ifPresent(b -> biome(p, h, b));
+        }
+
         var generator = level.getChunkSource().getGenerator();
         StructureStart start = structure.generate(level.registryAccess(), generator, generator.getBiomeSource(),
                 level.getChunkSource().randomState(), level.getStructureManager(), level.getRandom().nextLong(),
