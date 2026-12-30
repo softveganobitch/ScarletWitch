@@ -1,0 +1,128 @@
+package dev.caos.caosmod;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.monster.Evoker;
+import net.minecraft.world.entity.monster.Ravager;
+import net.minecraft.world.entity.monster.warden.Warden;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+@EventBusSubscriber(modid = CaosMod.ID)
+public class ServerEvents {
+    @SubscribeEvent
+    static void tick(PlayerTickEvent.Post e) {
+        if (e.getEntity() instanceof ServerPlayer p) Powers.tick(p);
+    }
+
+    @SubscribeEvent
+    static void logout(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
+    }
+
+    @SubscribeEvent
+    static void death(LivingDeathEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
+        if (e.getSource().getEntity() instanceof ServerPlayer p) {
+            int level = p.getData(CaosMod.DATA).level;
+            if ((level == 1 && e.getEntity() instanceof Evoker) || (level == 2 && e.getEntity() instanceof Ravager)
+                    || (level == 3 && e.getEntity() instanceof WitherBoss)
+                    || (level == 4 && e.getEntity() instanceof Warden)) {
+                Progression.completeChallenge(p);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    static void shield(LivingIncomingDamageEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || !Powers.isShielding(p)) return;
+        Vec3 origin = e.getSource().getSourcePosition();
+        if (origin == null) return;
+        Vec3 dir = origin.subtract(p.position()).multiply(1, 0, 1).normalize();
+        Vec3 look = p.getLookAngle().multiply(1, 0, 1).normalize();
+        if (dir.dot(look) < 0.3) return; // so protege pela frente
+        ChaosData d = p.getData(CaosMod.DATA);
+        d.energy = Math.max(0, d.energy - Math.round(e.getAmount() * 2));
+        e.setCanceled(true);
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                new Net.Fx(1, p.getId(), new org.joml.Vector3f(), new org.joml.Vector3f(), 0F));
+        Net.sync(p);
+    }
+
+    @SubscribeEvent
+    static void target(LivingChangeTargetEvent e) {
+        var victim = e.getNewAboutToBeSetTarget();
+        if (victim != null && Mind.isControlledBy(e.getEntity(), victim)) e.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    static void serverTick(ServerTickEvent.Post e) {
+        Reality.tick(e.getServer());
+        Orbs.tick();
+    }
+
+    @SubscribeEvent
+    static void hurtWhileDreaming(LivingIncomingDamageEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Dark.stop(p); // o corpo apanhou: acorda
+    }
+
+    private interface Change {
+        void apply(ServerPlayer player, ChaosData data);
+    }
+
+    private static int run(CommandContext<CommandSourceStack> c, Change change) throws CommandSyntaxException {
+        ServerPlayer p = c.getSource().getPlayerOrException();
+        ChaosData d = p.getData(CaosMod.DATA);
+        change.apply(p, d);
+        Net.sync(p);
+        c.getSource().sendSuccess(() -> Component.translatable("caosmod.status",
+                d.level, d.xp, d.xpNeeded(), d.energy, d.maxEnergy()), false);
+        return 1;
+    }
+
+    @SubscribeEvent
+    static void commands(RegisterCommandsEvent e) {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("caos")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.literal("status").executes(c -> run(c, (p, d) -> {})))
+                .then(Commands.literal("nivel")
+                        .then(Commands.argument("n", IntegerArgumentType.integer(0, ChaosData.MAX_LEVEL))
+                                .executes(c -> run(c, (p, d) -> {
+                                    Powers.forget(p);
+                                    d.setLevel(IntegerArgumentType.getInteger(c, "n"));
+                                }))))
+                .then(Commands.literal("xp")
+                        .then(Commands.argument("n", IntegerArgumentType.integer(1))
+                                .executes(c -> run(c, (p, d) ->
+                                        Progression.addXp(p, IntegerArgumentType.getInteger(c, "n"))))))
+                .then(Commands.literal("desafio")
+                        .executes(c -> run(c, (p, d) -> Progression.completeChallenge(p))))
+                .then(Commands.literal("energia")
+                        .executes(c -> run(c, (p, d) -> d.energy = d.maxEnergy())))
+                .then(Commands.literal("liberar")
+                        .executes(c -> run(c, (p, d) -> d.setLevel(ChaosData.MAX_LEVEL))))
+                .then(Commands.literal("reset")
+                        .executes(c -> run(c, (p, d) -> {
+                            Powers.forget(p);
+                            d.setLevel(0);
+                            d.power = 0;
+                        })));
+        e.getDispatcher().register(root);
+        HexCommands.register(e);
+    }
+}
