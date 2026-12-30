@@ -57,7 +57,7 @@ public class Zones {
             if (Powers.protectedPlayer(p, target) || !Powers.spend(p, d, 60)) return;
             at = target.getBoundingBox().getCenter();
             if (target.hurt(level.damageSources().indirectMagic(p, p),
-                    target.getType().is(net.neoforged.neoforge.common.Tags.EntityTypes.BOSSES) ? 16F : 1000F)) {
+                    Powers.boss(target) ? 16F : 1000F)) {
                 Progression.addXp(p, 15);
                 if (target.isDeadOrDying()) Dust.start(target);
             }

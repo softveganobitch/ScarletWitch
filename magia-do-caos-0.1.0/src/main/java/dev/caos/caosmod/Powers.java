@@ -52,7 +52,15 @@ public class Powers {
 
     public static void handle(ServerPlayer p, int action) {
         ChaosData d = p.getData(CaosMod.DATA);
+        if (Grimoire.traveling(p)) { // fora do corpo: R volta
+            if (action == Net.PRESS) Grimoire.stop(p);
+            return;
+        }
         if (d.level < 1 || p.isSpectator() || !p.isAlive()) return;
+        if (action >= 300 || action == Net.GRIMOIRE) {
+            Grimoire.action(p, d, action);
+            return;
+        }
 
         if (action >= 200) {
             if (d.level >= 3 && d.power == 5) Mind.illusion(p, d, action - 200);
@@ -68,11 +76,15 @@ public class Powers {
             Dark.stop(p);
             CHARGING.remove(p.getUUID());
             SHIELD.remove(p.getUUID());
-            int count = d.level >= 5 ? 12 : d.level >= 4 ? 10 : d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2;
+            int count = d.level >= 5 ? 15 : d.level >= 4 ? 10 : d.level >= 3 ? 7 : d.level >= 2 ? 4 : 2;
             d.power = (d.power + (p.isShiftKeyDown() ? count - 1 : 1)) % count; // shift volta
             Net.sync(p);
         } else if (action == Net.PRESS && Reality.blockedByRunes(p)) {
             p.displayClientMessage(Component.translatable("caosmod.bloqueado"), true);
+        } else if (action == Net.PRESS && Grimoire.silenced(p)) {
+            p.displayClientMessage(Component.translatable("caosmod.silenciado"), true);
+        } else if (d.power == 14 && d.level >= 5) {
+            if (action == Net.PRESS) Grimoire.cast(p, d);
         } else if (d.power == 13 && d.level >= 2) {
             if (action == Net.PRESS && d.energy > 0) BEAMING.add(p.getUUID());
             else BEAMING.remove(p.getUUID());
@@ -118,7 +130,7 @@ public class Powers {
     }
 
     private static void select(ServerPlayer p, ChaosData d, int power) {
-        int[] needed = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3, 2};
+        int[] needed = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3, 2, 5};
         if (power < 0 || power >= needed.length || d.level < needed[power]) return;
         drop(p);
         Dark.stop(p);
@@ -126,6 +138,12 @@ public class Powers {
         SHIELD.remove(p.getUUID());
         d.power = power;
         Net.sync(p);
+    }
+
+    /** Alvos que nao podem ser agarrados, desfeitos nem disfarcados. */
+    static boolean boss(Entity e) {
+        return e.getType().is(Tags.EntityTypes.BOSSES) || e.getPersistentData().getBoolean(Wundagore.GUARDIAN)
+                || e instanceof AstralForm;
     }
 
     static void birth(ServerPlayer p) {
@@ -218,7 +236,7 @@ public class Powers {
         Entity target = null;
         if (hit != null) {
             Entity e = hit.getEntity();
-            if (e.getType().is(Tags.EntityTypes.BOSSES) || protectedPlayer(p, e)
+            if (boss(e) || protectedPlayer(p, e)
                     || e.getBbWidth() > (d.level >= 2 ? 2.5F : 1.5F)
                     || e.getBbHeight() > (d.level >= 2 ? 3.5F : 2.5F)) {
                 p.displayClientMessage(Component.translatable("caosmod.forte_demais"), true);
@@ -304,6 +322,7 @@ public class Powers {
         if (LEVITATING.remove(p.getUUID())) p.removeEffect(MobEffects.LEVITATION);
         GLIDING.remove(p.getUUID());
         Mind.release(p);
+        Grimoire.stop(p);
         Morph.clear(p);
         Dark.stop(p);
         CHARGING.remove(p.getUUID());
@@ -314,6 +333,7 @@ public class Powers {
         UUID id = p.getUUID();
         Entity held = HELD.get(id);
         int pose = BIRTH.getOrDefault(id, 0L) > time ? FxState.BIRTH
+                : Grimoire.pose(p) != FxState.NONE ? Grimoire.pose(p)
                 : Dark.isWalking(p) ? FxState.DREAM
                 : CHARGING.containsKey(id) ? FxState.CHARGE
                 : BEAMING.contains(id) ? FxState.BEAM

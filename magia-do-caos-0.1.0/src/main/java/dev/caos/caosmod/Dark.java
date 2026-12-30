@@ -42,7 +42,7 @@ public class Dark {
     private static void companion(ServerPlayer p, ChaosData d) {
         ServerLevel level = p.serverLevel();
         List<? extends AbyssSpawn> mine = level.getEntities(CaosMod.ABYSS.get(),
-                a -> p.getUUID().equals(a.owner));
+                a -> p.getUUID().equals(a.owner) && a.until == 0);
         if (p.isShiftKeyDown()) {
             mine.forEach(AbyssSpawn::discard);
             return;
@@ -65,7 +65,7 @@ public class Dark {
 
     private static void dreamwalk(ServerPlayer p, ChaosData d) {
         EntityHitResult hit = Powers.aimEntity(p);
-        if (hit == null || !(hit.getEntity() instanceof Mob mob) || mob.getType().is(Tags.EntityTypes.BOSSES)) {
+        if (hit == null || !(hit.getEntity() instanceof Mob mob) || Powers.boss(mob)) {
             p.displayClientMessage(Component.translatable("caosmod.sem_alvo"), true);
             return;
         }

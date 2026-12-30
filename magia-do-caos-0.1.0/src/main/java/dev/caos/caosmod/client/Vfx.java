@@ -28,7 +28,7 @@ public class Vfx {
     private static VertexConsumer vc;
     private static Matrix4f m;
 
-    private static Vec3 sideOf(Vec3 dir) {
+    static Vec3 sideOf(Vec3 dir) {
         Vec3 side = dir.cross(new Vec3(0, 1, 0));
         return side.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : side.normalize();
     }
@@ -61,9 +61,11 @@ public class Vfx {
             FxState.SEVERED.clear();
             FxState.runes = java.util.List.of();
             FxState.birthAt = null;
+            FxState.SPELLS.clear();
             return;
         }
         if (mc.isPaused()) return;
+        SpellFx.tick();
         FxState.CROWNS.forEach((id, ttl) -> {
             if (ttl <= 1) FxState.CROWNS.remove(id);
             else FxState.CROWNS.put(id, ttl - 1);
@@ -100,18 +102,18 @@ public class Vfx {
     }
 
     // ---------- formas basicas ----------
-    private static void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int red, int green, int blue, int alpha) {
+    static void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int red, int green, int blue, int alpha) {
         Vec3[] order = {a, b, c, d, d, c, b, a}; // os dois lados
         for (Vec3 v : order) {
             vc.addVertex(m, (float) v.x, (float) v.y, (float) v.z).setColor(red, green, blue, alpha);
         }
     }
 
-    private static void red(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int alpha) {
+    static void red(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int alpha) {
         quad(a, b, c, d, 230, 12, 40, alpha);
     }
 
-    private static void sphere(Vec3 c, double r, int red, int green, int blue, int alpha) {
+    static void sphere(Vec3 c, double r, int red, int green, int blue, int alpha) {
         int stacks = 6, slices = 10;
         for (int i = 0; i < stacks; i++) {
             double a = Math.PI * i / stacks, b = Math.PI * (i + 1) / stacks;
@@ -127,7 +129,7 @@ public class Vfx {
     }
 
     /** Lingua de energia ondulante, grossa na origem e fina na ponta. */
-    private static void flame(Vec3 from, Vec3 to, double width, double sway, double phase, int alpha) {
+    static void flame(Vec3 from, Vec3 to, double width, double sway, double phase, int alpha) {
         Vec3 line = to.subtract(from);
         if (line.lengthSqr() < 0.001) return;
         Vec3 dir = line.normalize(), u = sideOf(dir), v = u.cross(dir);
@@ -151,13 +153,13 @@ public class Vfx {
         }
     }
 
-    private static void glow(Vec3 at, double r) {
+    static void glow(Vec3 at, double r) {
         sphere(at, r * 0.45, 255, 190, 200, 200);
         sphere(at, r, 240, 20, 50, 90);
         sphere(at, r * 1.8, 200, 0, 30, 30);
     }
 
-    private static void ring(Vec3 center, Vec3 u, Vec3 v, double inner, double outer, int sides,
+    static void ring(Vec3 center, Vec3 u, Vec3 v, double inner, double outer, int sides,
                              double spin, int alpha) {
         for (int i = 0; i < sides; i++) {
             double a = spin + i * Math.PI * 2 / sides, b = spin + (i + 1) * Math.PI * 2 / sides;
@@ -418,7 +420,7 @@ public class Vfx {
             {{0, -1, 0, 1}, {0, -1, -.6, -.3}, {0, -1, .6, -.3}},
             {{-.5, -1, .5, 0}, {.5, 0, -.5, 1}, {-.5, -1, -.5, 1}}};
 
-    private static void stroke(Vec3 a, Vec3 b, double width, int alpha) {
+    static void stroke(Vec3 a, Vec3 b, double width, int alpha) {
         Vec3 dir = b.subtract(a);
         if (dir.lengthSqr() < 1.0E-5) return;
         Vec3 side = sideOf(dir.normalize()).scale(width);
@@ -554,6 +556,7 @@ public class Vfx {
         }
         hexWall(mc.player, time);
         birth(time);
+        SpellFx.render(mc, time, pt);
         runes(time);
         crowns(mc, time, pt);
         FxState.ORBS.forEach((id, o) -> {
@@ -612,6 +615,8 @@ public class Vfx {
         if (c.pose == FxState.CAST) e.getPoseStack().translate(-0.15, 0.12, -0.25);
         else if (c.pose == FxState.CHARGE) e.getPoseStack().translate(-0.1, 0.08 + Math.sin(c.chargeTicks) * 0.006, 0.05);
         else if (c.pose == FxState.SHIELD) e.getPoseStack().translate(-0.18, 0.1, -0.12);
+        else if (c.pose == FxState.RITUAL) e.getPoseStack().translate(-0.2, 0.32, -0.1);
+        else if (c.pose == FxState.GRIP) e.getPoseStack().translate(-0.22, 0.22, -0.3);
         else if (c.pose == FxState.HOLD) { // braco erguido, como quem puxa o alvo
             e.getPoseStack().translate(-0.16, 0.3 + Math.sin(mc.player.tickCount * 0.15) * 0.015, -0.2);
         }

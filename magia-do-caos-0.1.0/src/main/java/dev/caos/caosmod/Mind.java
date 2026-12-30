@@ -23,7 +23,7 @@ public class Mind {
         EntityHitResult hit = Powers.aimEntity(p);
         if (hit == null || !(hit.getEntity() instanceof LivingEntity target)
                 || Powers.protectedPlayer(p, target)) return;
-        boolean boss = target.getType().is(Tags.EntityTypes.BOSSES);
+        boolean boss = Powers.boss(target);
 
         if (d.power == 4) {
             if (!Powers.spend(p, d, 10)) return;

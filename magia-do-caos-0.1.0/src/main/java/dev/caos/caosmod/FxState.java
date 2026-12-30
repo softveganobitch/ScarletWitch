@@ -5,7 +5,16 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Estado visual recebido pelo cliente. Sem classes de cliente aqui. */
 public class FxState {
-    public static final int NONE = 0, CHARGE = 1, CAST = 2, SHIELD = 3, FLOAT = 4, HOLD = 5, DREAM = 6, BIRTH = 7, BEAM = 8;
+    public static final int NONE = 0, CHARGE = 1, CAST = 2, SHIELD = 3, FLOAT = 4, HOLD = 5, DREAM = 6, BIRTH = 7, BEAM = 8, RITUAL = 9, GRIP = 10;
+
+    public static class Spell {
+        public int spell, entity, caster, age;
+        public double x, y, z, fromX, fromY, fromZ;
+    }
+
+    public static final java.util.List<Spell> SPELLS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public static volatile int openGrimoire = -1, selectedSpell;
+    public static volatile boolean openAstral;
 
     public static class Request {
         public int owner, type;

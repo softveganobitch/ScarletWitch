@@ -16,6 +16,7 @@ import net.minecraft.world.level.Level;
 /** Criatura do abismo invocada pela magia do caos. Nao e salva no mundo. */
 public class AbyssSpawn extends PathfinderMob {
     UUID owner;
+    long until; // diferente de 0: enviado contra um alvo
 
     public AbyssSpawn(EntityType<? extends AbyssSpawn> type, Level level) {
         super(type, level);

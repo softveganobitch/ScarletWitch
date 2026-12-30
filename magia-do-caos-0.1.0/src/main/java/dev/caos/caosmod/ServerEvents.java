@@ -27,7 +27,10 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public class ServerEvents {
     @SubscribeEvent
     static void tick(PlayerTickEvent.Post e) {
-        if (e.getEntity() instanceof ServerPlayer p) Powers.tick(p);
+        if (e.getEntity() instanceof ServerPlayer p) {
+            Powers.tick(p);
+            Grimoire.tick(p);
+        }
     }
 
     @SubscribeEvent
@@ -36,8 +39,26 @@ public class ServerEvents {
     }
 
     @SubscribeEvent
+    static void login(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) Grimoire.login(p);
+    }
+
+    /** Silenciados nao conseguem atirar. */
+    @SubscribeEvent
+    static void silencedShot(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
+        if (!e.getLevel().isClientSide && e.getEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot
+                && shot.getOwner() != null && Grimoire.silenced(shot.getOwner())) {
+            e.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     static void death(LivingDeathEvent e) {
         if (e.getEntity() instanceof ServerPlayer p) Powers.forget(p);
+        if (!e.getEntity().level().isClientSide
+                && e.getEntity().getPersistentData().getBoolean(Wundagore.GUARDIAN)) {
+            Wundagore.defeated(e.getEntity());
+        }
         if (e.getSource().getEntity() instanceof ServerPlayer p) {
             int level = p.getData(CaosMod.DATA).level;
             if ((level == 1 && e.getEntity() instanceof Evoker) || (level == 2 && e.getEntity() instanceof Ravager)
@@ -74,6 +95,8 @@ public class ServerEvents {
     static void serverTick(ServerTickEvent.Post e) {
         Reality.tick(e.getServer());
         Orbs.tick();
+        Grimoire.serverTick();
+        Wundagore.tick(e.getServer());
     }
 
     @SubscribeEvent
@@ -137,7 +160,21 @@ public class ServerEvents {
                             Powers.forget(p);
                             d.setLevel(0);
                             d.power = 0;
+                            Grimoire.reset(p);
                         })));
+        root.then(Commands.literal("feiticos").executes(c -> run(c, (p, d) -> {
+            Powers.forget(p);
+            d.setLevel(ChaosData.MAX_LEVEL);
+            Grimoire.unlockAll(p);
+        })));
+        root.then(Commands.literal("wundagore")
+                .executes(c -> run(c, (p, d) -> p.sendSystemMessage(Component.translatable("caosmod.wundagore_onde",
+                        Wundagore.x(p.server), Wundagore.z(p.server)))))
+                .then(Commands.literal("ir").executes(c -> run(c, (p, d) ->
+                        p.teleportTo(p.server.overworld(), Wundagore.x(p.server) + 0.5, 150,
+                                Wundagore.z(p.server) + 30.5, 180F, 20F))))
+                .then(Commands.literal("aqui").executes(c -> run(c, (p, d) ->
+                        Wundagore.build(p.serverLevel(), p.blockPosition().offset(0, -1, -30))))));
         e.getDispatcher().register(root);
         HexCommands.register(e);
     }

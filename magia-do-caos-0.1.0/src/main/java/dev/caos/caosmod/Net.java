@@ -11,7 +11,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public class Net {
-    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2, IMPLODE = 3, TEAR = 4, NEAR = 5, FAR = 6, RIP = 7, TIARA = 8;
+    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2, IMPLODE = 3, TEAR = 4, NEAR = 5, FAR = 6, RIP = 7, TIARA = 8, GRIMOIRE = 9;
 
     public record Action(int action) implements CustomPacketPayload {
         public static final Type<Action> TYPE =
@@ -188,6 +188,19 @@ public class Net {
                 broken.casterId = (int) a.x; // qual membro
                 broken.victim = ctx.player().level().getEntity(msg.entity());
                 FxState.BREAKS.add(broken);
+            } else if (msg.kind() >= 30) { // feitico do Darkhold
+                var s = new FxState.Spell();
+                s.spell = msg.kind() - 30;
+                s.entity = msg.entity();
+                s.caster = (int) msg.power();
+                s.x = a.x; s.y = a.y; s.z = a.z;
+                s.fromX = b.x; s.fromY = b.y; s.fromZ = b.z;
+                FxState.SPELLS.add(s);
+            } else if (msg.kind() == 20) { // abrir o grimorio
+                FxState.selectedSpell = msg.entity();
+                FxState.openGrimoire = (int) msg.power();
+            } else if (msg.kind() == 21) { // escolher o modo astral
+                FxState.openAstral = true;
             } else if (msg.kind() >= 7) { // 7 po, 8 despedacar, 9 implodir, 10 soltar
                 var broken = new FxState.Break();
                 broken.type = msg.kind() - 7;

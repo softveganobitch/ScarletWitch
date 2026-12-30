@@ -142,6 +142,7 @@ public class Reality extends SavedData {
         Reality r = get(p.server);
         Hex h = r.hexes.remove(p.getUUID());
         if (h == null) return false;
+        HexBeasts.sweep(p.server, r); // os disfarcados voltam antes de a area ser restaurada
         for (ServerLevel level : p.server.getAllLevels()) {
             if (dimOf(level).equals(h.dim)) Snapshot.restore(level, p.getUUID(), h.x, h.z, false);
         }
@@ -200,7 +201,10 @@ public class Reality extends SavedData {
         long time = server.getTickCount();
         if (time % 5 == 0) {
             for (ServerPlayer p : server.getPlayerList().getPlayers()) r.playerTick(p, time);
-            if (time % 10 == 0) r.sendRunes(server);
+            if (time % 10 == 0) {
+                r.sendRunes(server);
+                HexBeasts.sweep(server, r);
+            }
         }
     }
 

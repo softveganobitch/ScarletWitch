@@ -73,6 +73,16 @@ public abstract class HumanoidModelMixin<T extends LivingEntity> {
                 head.xRot = -0.7F;
                 hat.copyFrom(head);
             }
+            case FxState.RITUAL -> { // maos erguidas ao lado da cabeca
+                caos$arm(rightArm, -2.3F + wave, -0.2F, 0.55F + wave);
+                caos$arm(leftArm, -2.3F - wave, 0.2F, -0.55F - wave);
+                head.xRot = -0.35F;
+                hat.copyFrom(head);
+            }
+            case FxState.GRIP -> { // uma mao estendida fechando sobre o alvo
+                caos$arm(rightArm, aim + Mth.sin(age * 0.9F) * 0.04F, head.yRot, 0.1F);
+                caos$arm(leftArm, -0.35F, 0.1F, -0.55F - wave);
+            }
             default -> { // dreamwalking: pernas cruzadas, maos sobre os joelhos
                 caos$arm(rightArm, -0.65F + wave * 0.3F, 0.15F, 0.3F);
                 caos$arm(leftArm, -0.65F - wave * 0.3F, -0.15F, -0.3F);

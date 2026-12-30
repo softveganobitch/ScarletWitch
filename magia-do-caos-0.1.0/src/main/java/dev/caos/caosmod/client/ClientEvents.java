@@ -30,6 +30,9 @@ public class ClientEvents {
     static final KeyMapping TIARA = new KeyMapping("key.caosmod.tiara",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.caosmod");
 
+    static final KeyMapping BOOK = new KeyMapping("key.caosmod.grimorio",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, "key.categories.caosmod");
+
     @EventBusSubscriber(modid = CaosMod.ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
     public static class Setup {
         @SubscribeEvent
@@ -38,11 +41,13 @@ public class ClientEvents {
             e.register(CYCLE);
             e.register(MENU);
             e.register(TIARA);
+            e.register(BOOK);
         }
 
         @SubscribeEvent
         static void renderers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers e) {
             e.registerEntityRenderer(CaosMod.ABYSS.get(), AbyssRenderer::new);
+            e.registerEntityRenderer(CaosMod.ASTRAL.get(), AstralRenderer::new);
         }
 
         @SubscribeEvent
@@ -174,6 +179,17 @@ public class ClientEvents {
                 dreaming = false;
             }
             while (TIARA.consumeClick()) PacketDistributor.sendToServer(new Net.Action(Net.TIARA));
+            while (BOOK.consumeClick()) {
+                if (mc.screen == null) PacketDistributor.sendToServer(new Net.Action(Net.GRIMOIRE));
+            }
+            if (dev.caos.caosmod.FxState.openGrimoire >= 0) {
+                GrimoireScreen.open(dev.caos.caosmod.FxState.openGrimoire);
+                dev.caos.caosmod.FxState.openGrimoire = -1;
+            }
+            if (dev.caos.caosmod.FxState.openAstral) {
+                dev.caos.caosmod.FxState.openAstral = false;
+                GrimoireScreen.astral();
+            }
             while (MENU.consumeClick()) {
                 if (mc.screen == null && Net.client.tier() >= 4) HexScreen.open();
             }
