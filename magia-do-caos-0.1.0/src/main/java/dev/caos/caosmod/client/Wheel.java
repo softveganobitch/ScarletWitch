@@ -11,8 +11,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** Roda de poderes. */
 public class Wheel extends Screen {
     static final String[] NAMES = {"rajada", "telecinese", "escudo", "levitacao", "leitura_mental", "ilusao",
-            "controle", "desintegracao", "runas", "hex", "companheiro", "dreamwalk", "metamorfose"};
-    private static final int[] LEVELS = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3};
+            "controle", "desintegracao", "runas", "hex", "companheiro", "dreamwalk", "metamorfose", "feixe"};
+    private static final int[] LEVELS = {1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 3, 2};
     private static final int RADIUS = 92;
     private int hovered = -1;
 

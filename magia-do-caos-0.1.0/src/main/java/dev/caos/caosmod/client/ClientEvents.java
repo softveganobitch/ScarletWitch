@@ -27,6 +27,9 @@ public class ClientEvents {
     static final KeyMapping MENU = new KeyMapping("key.caosmod.menu",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, "key.categories.caosmod");
 
+    static final KeyMapping TIARA = new KeyMapping("key.caosmod.tiara",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.caosmod");
+
     @EventBusSubscriber(modid = CaosMod.ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
     public static class Setup {
         @SubscribeEvent
@@ -34,6 +37,7 @@ public class ClientEvents {
             e.register(USE);
             e.register(CYCLE);
             e.register(MENU);
+            e.register(TIARA);
         }
 
         @SubscribeEvent
@@ -73,6 +77,21 @@ public class ClientEvents {
 
     @EventBusSubscriber(modid = CaosMod.ID, value = Dist.CLIENT)
     public static class Input {
+        /** latched: a roda de membros foi aberta e o alvo continua preso ate apertar R de novo. */
+        private static boolean wantLimbWheel, latched;
+
+        private static void limbWheel(Minecraft mc) {
+            mc.setScreen(new Radial("Arrancar", java.util.List.of(
+                    limb("Braço direito", net.minecraft.world.item.Items.IRON_SWORD, 0),
+                    limb("Perna direita", net.minecraft.world.item.Items.IRON_BOOTS, 2),
+                    limb("Perna esquerda", net.minecraft.world.item.Items.LEATHER_BOOTS, 3),
+                    limb("Braço esquerdo", net.minecraft.world.item.Items.SHIELD, 1))));
+        }
+
+        private static Radial.Entry limb(String label, net.minecraft.world.item.Item icon, int which) {
+            return Radial.Entry.of(label, icon, () -> PacketDistributor.sendToServer(new Net.Action(20 + which)));
+        }
+
         private static boolean wasDown, dreaming, attack;
         private static float forward, strafe;
         private static boolean jump;
@@ -110,7 +129,10 @@ public class ClientEvents {
         static void click(InputEvent.InteractionKeyMappingTriggered e) {
             if (holding()) {
                 if (e.isAttack()) PacketDistributor.sendToServer(new Net.Action(Net.IMPLODE));
-                else if (e.isUseItem()) PacketDistributor.sendToServer(new Net.Action(Net.TEAR));
+                else if (e.isUseItem()) {
+                    if (Minecraft.getInstance().options.keyShift.isDown()) wantLimbWheel = true;
+                    else PacketDistributor.sendToServer(new Net.Action(Net.TEAR));
+                }
                 e.setCanceled(true);
                 e.setSwingHand(false);
                 return;
@@ -125,6 +147,7 @@ public class ClientEvents {
         static void tick(ClientTickEvent.Post e) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null) {
+                latched = false;
                 wasDown = false;
                 Net.hex = new Net.HexInfo(false, 0, 0);
                 Net.dream = -1;
@@ -150,8 +173,9 @@ public class ClientEvents {
                 mc.setCameraEntity(mc.player);
                 dreaming = false;
             }
+            while (TIARA.consumeClick()) PacketDistributor.sendToServer(new Net.Action(Net.TIARA));
             while (MENU.consumeClick()) {
-                if (mc.screen == null && Net.client.tier() >= 4) mc.setScreen(new HexScreen());
+                if (mc.screen == null && Net.client.tier() >= 4) HexScreen.open();
             }
             while (CYCLE.consumeClick()) {
                 if (mc.screen == null && Net.client.tier() >= 1) mc.setScreen(new Wheel());
@@ -167,8 +191,26 @@ public class ClientEvents {
                 }
             }
             boolean down = USE.isDown();
+            if (wantLimbWheel) {
+                wantLimbWheel = false;
+                if (mc.screen == null) {
+                    latched = true;
+                    limbWheel(mc);
+                }
+            }
+            if (latched) {
+                if (mc.screen != null) return;
+                if (down) { // apertou R de novo: ao soltar, o alvo e liberado
+                    latched = false;
+                    wasDown = true;
+                } else if (!holding()) {
+                    latched = false;
+                    wasDown = false;
+                }
+                return;
+            }
             if (down && !wasDown && (Net.client.power() & 15) == 5 && Net.client.tier() >= 3 && mc.screen == null) {
-                mc.setScreen(new IllusionScreen()); // a ilusao abre um menu
+                IllusionScreen.open(); // a ilusao abre uma roda
             } else if (down != wasDown) {
                 PacketDistributor.sendToServer(new Net.Action(down ? Net.PRESS : Net.RELEASE));
                 wasDown = down;

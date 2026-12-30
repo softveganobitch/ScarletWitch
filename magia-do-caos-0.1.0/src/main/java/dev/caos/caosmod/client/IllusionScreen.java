@@ -1,42 +1,25 @@
 package dev.caos.caosmod.client;
 
 import dev.caos.caosmod.Net;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ItemLike;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-public class IllusionScreen extends Screen {
-    public IllusionScreen() {
-        super(Component.literal("Ilusão: mire no alvo ou no chão e escolha"));
+/** Roda das ilusoes. */
+public class IllusionScreen {
+    private static Radial.Entry option(String label, ItemLike icon, int type) {
+        return Radial.Entry.of(label, icon, () -> PacketDistributor.sendToServer(new Net.Action(200 + type)));
     }
 
-    private void option(String label, int type, int row) {
-        addRenderableWidget(Button.builder(Component.literal(label), b -> {
-            PacketDistributor.sendToServer(new Net.Action(200 + type));
-            onClose();
-        }).bounds(width / 2 - 100, height / 2 - 70 + row * 22, 200, 20).build());
-    }
-
-    @Override
-    protected void init() {
-        option("Clones de mim", 0, 0);
-        option("Árvore", 1, 1);
-        option("Aldeões conversando", 2, 2);
-        option("Horda de zumbis", 3, 3);
-        option("Casa", 4, 4);
-        option("Desfazer minhas ilusões", 9, 5);
-    }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        g.drawCenteredString(font, title, width / 2, height / 2 - 86, 0xFFFF6677);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+    public static void open() {
+        Minecraft.getInstance().setScreen(new Radial("Ilusão", List.of(
+                option("Clones de mim", Items.PLAYER_HEAD, 0),
+                option("Árvore", Items.OAK_SAPLING, 1),
+                option("Aldeões conversando", Items.EMERALD, 2),
+                option("Horda de zumbis", Items.ZOMBIE_HEAD, 3),
+                option("Casa", Items.OAK_DOOR, 4),
+                option("Desfazer ilusões", Items.BARRIER, 9))));
     }
 }

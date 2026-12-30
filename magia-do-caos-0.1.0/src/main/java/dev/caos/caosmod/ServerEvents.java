@@ -81,6 +81,15 @@ public class ServerEvents {
         if (e.getEntity() instanceof ServerPlayer p) Dark.stop(p); // o corpo apanhou: acorda
     }
 
+    @SubscribeEvent
+    static void tracking(PlayerEvent.StartTracking e) {
+        int count = e.getTarget().getPersistentData().getInt("caosMembros");
+        if (count > 0 && e.getEntity() instanceof ServerPlayer p) {
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new Net.Fx(11, e.getTarget().getId(),
+                    new org.joml.Vector3f(), new org.joml.Vector3f(), count));
+        }
+    }
+
     private interface Change {
         void apply(ServerPlayer player, ChaosData data);
     }
@@ -114,6 +123,13 @@ public class ServerEvents {
                         .executes(c -> run(c, (p, d) -> Progression.completeChallenge(p))))
                 .then(Commands.literal("energia")
                         .executes(c -> run(c, (p, d) -> d.energy = d.maxEnergy())))
+                .then(Commands.literal("infinito")
+                        .executes(c -> run(c, (p, d) -> {
+                            boolean on = !p.getPersistentData().getBoolean("caosInfinito");
+                            p.getPersistentData().putBoolean("caosInfinito", on);
+                            d.energy = d.maxEnergy();
+                            p.sendSystemMessage(Component.literal(on ? "Energia infinita ligada." : "Energia infinita desligada."));
+                        })))
                 .then(Commands.literal("liberar")
                         .executes(c -> run(c, (p, d) -> d.setLevel(ChaosData.MAX_LEVEL))))
                 .then(Commands.literal("reset")
