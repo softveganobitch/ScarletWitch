@@ -37,6 +37,16 @@ public class ClientEvents {
         }
 
         @SubscribeEvent
+        static void renderers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers e) {
+            e.registerEntityRenderer(CaosMod.ABYSS.get(), AbyssRenderer::new);
+        }
+
+        @SubscribeEvent
+        static void layers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterLayerDefinitions e) {
+            e.registerLayerDefinition(AbyssRenderer.LAYER, AbyssRenderer::layer);
+        }
+
+        @SubscribeEvent
         static void hud(RegisterGuiLayersEvent e) {
             e.registerAboveAll(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "hud"), (g, delta) -> {
                 Net.Sync s = Net.client;
@@ -157,7 +167,9 @@ public class ClientEvents {
                 }
             }
             boolean down = USE.isDown();
-            if (down != wasDown) {
+            if (down && !wasDown && (Net.client.power() & 15) == 5 && Net.client.tier() >= 3 && mc.screen == null) {
+                mc.setScreen(new IllusionScreen()); // a ilusao abre um menu
+            } else if (down != wasDown) {
                 PacketDistributor.sendToServer(new Net.Action(down ? Net.PRESS : Net.RELEASE));
                 wasDown = down;
             }

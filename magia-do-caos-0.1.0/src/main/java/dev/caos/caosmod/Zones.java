@@ -39,6 +39,9 @@ public class Zones {
             } else if (Reality.createHex(p)) {
                 Powers.spend(p, d, 120);
                 p.displayClientMessage(Component.translatable("caosmod.hex_criado"), false);
+                Powers.birth(p);
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayersInDimension(p.serverLevel(),
+                        new Net.Fx(5, p.getId(), p.position().toVector3f(), new org.joml.Vector3f(), 0F));
             } else {
                 p.displayClientMessage(Component.translatable("caosmod.hex_falhou"), false);
             }
@@ -53,7 +56,8 @@ public class Zones {
         if (hit != null && hit.getEntity() instanceof LivingEntity target) {
             if (Powers.protectedPlayer(p, target) || !Powers.spend(p, d, 60)) return;
             at = target.getBoundingBox().getCenter();
-            if (target.hurt(level.damageSources().indirectMagic(p, p), 16F)) {
+            if (target.hurt(level.damageSources().indirectMagic(p, p),
+                    target.getType().is(net.neoforged.neoforge.common.Tags.EntityTypes.BOSSES) ? 16F : 1000F)) {
                 Progression.addXp(p, 15);
                 if (target.isDeadOrDying()) Dust.start(target);
             }
@@ -69,6 +73,6 @@ public class Zones {
             return;
         }
         DISINTEGRATE.put(p.getUUID(), now + 60);
-        level.sendParticles(Powers.RED, at.x, at.y, at.z, 80, 0.4, 0.6, 0.4, 0);
+        level.sendParticles(Powers.RED, at.x, at.y, at.z, 15, 0.3, 0.4, 0.3, 0);
     }
 }

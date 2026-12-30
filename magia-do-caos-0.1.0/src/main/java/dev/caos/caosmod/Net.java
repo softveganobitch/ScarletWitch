@@ -122,6 +122,16 @@ public class Net {
         public Type<Form> type() { return TYPE; }
     }
 
+    public record Runes(java.util.List<java.util.List<Vector3f>> groups) implements CustomPacketPayload {
+        public static final Type<Runes> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "runes"));
+        public static final StreamCodec<ByteBuf, Runes> CODEC = ByteBufCodecs.VECTOR3F
+                .apply(ByteBufCodecs.list()).apply(ByteBufCodecs.list()).map(Runes::new, Runes::groups);
+
+        @Override
+        public Type<Runes> type() { return TYPE; }
+    }
+
     public static volatile int dream = -1;
 
     public static volatile HexInfo hex = new HexInfo(false, 0, 0);
@@ -141,6 +151,7 @@ public class Net {
             c.corruption = msg.corruption();
             c.ttl = 20;
         });
+        registrar.playToClient(Runes.TYPE, Runes.CODEC, (msg, ctx) -> FxState.runes = msg.groups());
         registrar.playToClient(Form.TYPE, Form.CODEC, (msg, ctx) -> FxState.FORMS.put(msg.entity(), msg.form()));
         registrar.playToClient(Fx.TYPE, Fx.CODEC, (msg, ctx) -> {
             Vector3f a = msg.from(), b = msg.to();
@@ -156,6 +167,22 @@ public class Net {
                 hit.x = b.x; hit.y = b.y; hit.z = b.z;
                 hit.power = msg.power();
                 FxState.IMPACTS.put(msg.entity(), hit);
+            } else if (msg.kind() == 3) { // virou po
+                var cloud = new FxState.Cloud();
+                cloud.x = a.x; cloud.y = a.y; cloud.z = a.z;
+                cloud.width = b.x; cloud.height = b.y;
+                FxState.CLOUDS.add(cloud);
+            } else if (msg.kind() == 4) { // anel do controle mental
+                FxState.CROWNS.put(msg.entity(), 30);
+            } else if (msg.kind() == 5) { // nascimento do Hex
+                FxState.birthAt = new double[] {a.x, a.y, a.z};
+                FxState.birthAge = 0;
+            } else if (msg.kind() == 6) { // ilusao
+                var r = new FxState.Request();
+                r.owner = msg.entity();
+                r.type = (int) msg.power();
+                r.x = a.x; r.y = a.y; r.z = a.z;
+                FxState.REQUESTS.add(r);
             } else {
                 var c = FxState.CASTERS.get(msg.entity());
                 if (c != null) c.shieldHit = 10;

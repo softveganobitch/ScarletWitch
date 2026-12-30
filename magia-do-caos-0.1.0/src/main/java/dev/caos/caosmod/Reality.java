@@ -191,7 +191,7 @@ public class Reality extends SavedData {
         long time = server.getTickCount();
         if (time % 5 == 0) {
             for (ServerPlayer p : server.getPlayerList().getPlayers()) r.playerTick(p, time);
-            r.drawRunes(server);
+            if (time % 10 == 0) r.sendRunes(server);
         }
     }
 
@@ -229,26 +229,18 @@ public class Reality extends SavedData {
         }
     }
 
-    private void drawRunes(MinecraftServer server) {
-        for (var entry : runes.entrySet()) {
-            for (ServerLevel level : server.getAllLevels()) {
-                if (!dimOf(level).equals(runeDim.get(entry.getKey()))) continue;
+    private void sendRunes(MinecraftServer server) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            List<List<org.joml.Vector3f>> groups = new ArrayList<>();
+            for (var entry : runes.entrySet()) {
+                if (!dimOf(p.serverLevel()).equals(runeDim.get(entry.getKey()))) continue;
                 List<Vec3> points = entry.getValue();
-                for (Vec3 v : points) {
-                    level.sendParticles(Powers.RED, v.x, v.y + 0.3, v.z, 6, 0.3, 0.2, 0.3, 0);
-                }
-                for (int g = 0; g + 4 <= points.size(); g += 4) {
-                    List<Vec3> s = square(points, g);
-                    for (int i = 0; i < 4; i++) {
-                        Vec3 a = s.get(i), line = s.get((i + 1) % 4).subtract(a);
-                        int steps = (int) Math.min(120, line.length() * 2);
-                        for (int k = 0; k < steps; k++) {
-                            Vec3 v = a.add(line.scale((double) k / steps));
-                            level.sendParticles(Powers.RED, v.x, v.y + 0.4, v.z, 1, 0, 0, 0, 0);
-                        }
-                    }
+                for (int g = 0; g < points.size(); g += 4) {
+                    List<Vec3> s = g + 4 <= points.size() ? square(points, g) : points.subList(g, points.size());
+                    groups.add(s.stream().map(Vec3::toVector3f).toList());
                 }
             }
+            PacketDistributor.sendToPlayer(p, new Net.Runes(groups));
         }
     }
 }

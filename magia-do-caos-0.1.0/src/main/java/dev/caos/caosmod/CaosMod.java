@@ -25,7 +25,18 @@ public class CaosMod {
             ATTACHMENTS.register("caos", () -> AttachmentType.builder(() -> new ChaosData())
                     .serialize(ChaosData.CODEC).copyOnDeath().build());
 
+    public static final DeferredRegister<net.minecraft.world.entity.EntityType<?>> ENTITIES =
+            DeferredRegister.create(net.minecraft.core.registries.Registries.ENTITY_TYPE, ID);
+    public static final DeferredHolder<net.minecraft.world.entity.EntityType<?>,
+            net.minecraft.world.entity.EntityType<AbyssSpawn>> ABYSS = ENTITIES.register("abyss",
+            () -> net.minecraft.world.entity.EntityType.Builder
+                    .<AbyssSpawn>of(AbyssSpawn::new, net.minecraft.world.entity.MobCategory.MISC)
+                    .sized(1.4F, 2F).build("abyss"));
+
     public CaosMod(IEventBus bus) {
+        ENTITIES.register(bus);
+        bus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent e) ->
+                e.put(ABYSS.get(), AbyssSpawn.attributes().build()));
         ITEMS.register(bus);
         ATTACHMENTS.register(bus);
         bus.addListener(Net::register);

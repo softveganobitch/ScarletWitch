@@ -56,9 +56,21 @@ public class Vfx {
             FxState.CASTERS.clear();
             FxState.ORBS.clear();
             FxState.IMPACTS.clear();
+            FxState.CLOUDS.clear();
+            FxState.CROWNS.clear();
+            FxState.runes = java.util.List.of();
+            FxState.birthAt = null;
             return;
         }
         if (mc.isPaused()) return;
+        for (FxState.Cloud cloud : FxState.CLOUDS) {
+            if (++cloud.age > 65) FxState.CLOUDS.remove(cloud);
+        }
+        FxState.CROWNS.forEach((id, ttl) -> {
+            if (ttl <= 1) FxState.CROWNS.remove(id);
+            else FxState.CROWNS.put(id, ttl - 1);
+        });
+        if (FxState.birthAt != null && ++FxState.birthAge > 90) FxState.birthAt = null;
         FxState.ORBS.forEach((id, o) -> {
             o.x += o.vx;
             o.y += o.vy;
@@ -166,12 +178,17 @@ public class Vfx {
         double size = (first ? 0.6 : 1) * (active ? 1 : 0.6);
         for (int side = -1; side <= 1; side += 2) {
             Vec3 h = hand(p, c, side, pt);
-            glow(h, (0.07 + c.chargeTicks * 0.002) * size);
-            for (int i = 0; i < 4; i++) {
-                double a = i * Math.PI / 2 + time * 0.12 * side;
-                Vec3 tip = h.add(Math.cos(a) * 0.14 * size,
-                        (-0.45 - 0.12 * Math.sin(time * 0.3 + i)) * size, Math.sin(a) * 0.14 * size);
-                flame(h, tip, 0.05 * size, 0.09 * size, time * 0.45 + i * 1.7 + side, 170);
+            int strands = 6 + c.chargeTicks / 6;
+            for (int i = 0; i < strands; i++) {
+                double a = i * Math.PI * 2 / strands + time * 0.09 * side;
+                double life = (time * 0.045 + i * 0.37) % 1.0;
+                Vec3 start = h.add(Math.cos(a) * 0.07 * size, -0.05 * size, Math.sin(a) * 0.07 * size);
+                Vec3 tip = h.add(Math.cos(a + 1.4) * 0.24 * size, (life * 0.6 - 0.25) * size,
+                        Math.sin(a + 1.4) * 0.24 * size);
+                flame(start, tip, 0.022 * size, 0.11 * size, time * 0.5 + i * 1.7 + side, (int) (230 * (1 - life * 0.6)));
+                if (i % 2 == 0) {
+                    flame(start, start.add(0, -0.42 * size, 0), 0.016 * size, 0.08 * size, -time * 0.4 + i, 150);
+                }
             }
         }
     }
@@ -198,7 +215,8 @@ public class Vfx {
     private static void hexWall(Player viewer, double time) {
         Net.HexInfo h = Net.hex;
         if (!h.on()) return;
-        double radius = Reality.HALF;
+        double grow = FxState.birthAt != null ? Math.min(1, (FxState.birthAge + 0.0) / 90) : 1;
+        double radius = Math.max(3, Reality.HALF * grow * grow * (3 - 2 * grow)); // expande ao nascer
         double dx = viewer.getX() - h.x(), dz = viewer.getZ() - h.z();
         if (Math.abs(Math.hypot(dx, dz) - radius) > 96) return;
         double cell = 2.4; // lado do hexagono
@@ -235,6 +253,127 @@ public class Vfx {
         }
     }
 
+    // ---------- runas ----------
+    private static final double[][][] GLYPHS = { // tracos (x1, z1, x2, z2) no estilo das runas nordicas
+            {{0, -1, 0, 1}, {0, -1, .6, -.4}, {0, -.3, .6, .3}},
+            {{-.5, -1, -.5, 1}, {-.5, -1, .5, -.3}, {.5, -.3, .5, 1}},
+            {{0, -1, 0, 1}, {0, -1, -.6, -.3}, {0, -1, .6, -.3}},
+            {{-.5, -1, .5, 0}, {.5, 0, -.5, 1}, {-.5, -1, -.5, 1}}};
+
+    private static void stroke(Vec3 a, Vec3 b, double width, int alpha) {
+        Vec3 dir = b.subtract(a);
+        if (dir.lengthSqr() < 1.0E-5) return;
+        Vec3 side = sideOf(dir.normalize()).scale(width);
+        red(a.add(side), b.add(side), b.subtract(side), a.subtract(side), alpha);
+    }
+
+    private static void runes(double time) {
+        Vec3 flatX = new Vec3(1, 0, 0), flatZ = new Vec3(0, 0, 1);
+        for (var group : FxState.runes) {
+            for (int n = 0; n < group.size(); n++) {
+                Vec3 at = new Vec3(group.get(n).x, group.get(n).y + 0.04, group.get(n).z);
+                int alpha = 180 + (int) (60 * Math.sin(time * 0.15 + n));
+                ring(at, flatX, flatZ, 0.78, 0.84, 24, 0, alpha);
+                ring(at, flatX, flatZ, 0.98, 1.0, 24, 0, alpha / 2);
+                for (int k = 0; k < 8; k++) { // marcas girando entre os circulos
+                    double a = k * Math.PI / 4 + time * 0.02;
+                    stroke(at.add(Math.cos(a) * 0.86, 0, Math.sin(a) * 0.86),
+                            at.add(Math.cos(a + 0.12) * 0.96, 0, Math.sin(a + 0.12) * 0.96), 0.02, alpha);
+                }
+                for (double[] l : GLYPHS[n % 4]) {
+                    stroke(at.add(l[0] * 0.55, 0, l[1] * 0.6), at.add(l[2] * 0.55, 0, l[3] * 0.6), 0.045, 255);
+                }
+                flame(at, at.add(0, 0.9, 0), 0.06, 0.2, time * 0.2 + n, 90);
+            }
+            if (group.size() < 4) continue;
+            for (int n = 0; n < 4; n++) {
+                Vec3 a = new Vec3(group.get(n).x, group.get(n).y + 0.3, group.get(n).z);
+                Vec3 b = new Vec3(group.get((n + 1) % 4).x, group.get((n + 1) % 4).y + 0.3, group.get((n + 1) % 4).z);
+                for (int strand = 0; strand < 2; strand++) {
+                    Vec3 last = a;
+                    for (int k = 1; k <= 40; k++) {
+                        double t = k / 40.0;
+                        double wave = Math.sin(t * Math.PI);
+                        Vec3 next = a.lerp(b, t).add(0, Math.sin(t * 25 - time * 0.4 + strand * 3) * 0.18 * wave, 0);
+                        stroke(last, next, 0.035, 190);
+                        last = next;
+                    }
+                }
+                red(a.add(0, -0.3, 0), b.add(0, -0.3, 0), b.add(0, 1.6, 0), a.add(0, 1.6, 0), 18);
+            }
+        }
+    }
+
+    /** Anel de energia preso na cabeca de quem esta sendo controlado. */
+    private static void crowns(Minecraft mc, double time, float pt) {
+        FxState.CROWNS.forEach((id, ttl) -> {
+            Entity target = mc.level.getEntity(id);
+            if (target == null) return;
+            Vec3 head = target.getPosition(pt).add(0, target.getEyeHeight() + 0.12, 0);
+            double r = target.getBbWidth() * 0.55 + 0.08;
+            Vec3 x = new Vec3(1, 0, 0), z = new Vec3(0, 0, 1);
+            ring(head, x, z, r, r + 0.05, 24, time * 0.1, 220);
+            ring(head.add(0, 0.05, 0), x, z, r + 0.07, r + 0.09, 24, -time * 0.2, 120);
+            for (int i = 0; i < 6; i++) {
+                double a = i * Math.PI / 3 + time * 0.15;
+                Vec3 rim = head.add(Math.cos(a) * r, 0, Math.sin(a) * r);
+                flame(rim, rim.add(0, 0.3, 0), 0.025, 0.08, time * 0.4 + i, 180);
+            }
+        });
+    }
+
+    /** Explosao de energia que sai do corpo quando o Hex nasce. */
+    private static void birth(double time) {
+        double[] b = FxState.birthAt;
+        if (b == null) return;
+        Vec3 chest = new Vec3(b[0], b[1] + 1.2, b[2]);
+        double t = FxState.birthAge / 90.0;
+        int alpha = (int) (230 * (1 - t * 0.7));
+        for (int i = 0; i < 36; i++) {
+            double a = i * 2.39996 + time * 0.03, y = 1 - (i + 0.5) / 36.0 * 1.3;
+            double rr = Math.sqrt(Math.max(0, 1 - y * y));
+            Vec3 tip = chest.add(new Vec3(Math.cos(a) * rr, y, Math.sin(a) * rr).scale(3 + 14 * t));
+            flame(chest, tip, 0.18, 0.7, time * 0.5 + i, alpha);
+        }
+        double r = Reality.HALF * t * t * (3 - 2 * t);
+        for (int i = 0; i < 64; i++) { // onda que varre o chao
+            double a = i * Math.PI / 32, a2 = (i + 1) * Math.PI / 32;
+            Vec3 p = new Vec3(b[0] + Math.cos(a) * r, b[1], b[2] + Math.sin(a) * r);
+            Vec3 q = new Vec3(b[0] + Math.cos(a2) * r, b[1], b[2] + Math.sin(a2) * r);
+            red(p, q, q.add(0, 3, 0), p.add(0, 3, 0), alpha / 2);
+        }
+    }
+
+    /** Fragmentos solidos que se soltam de cima para baixo e voam com o vento. */
+    private static void clouds(VertexConsumer solid, float pt) {
+        for (FxState.Cloud c : FxState.CLOUDS) {
+            var random = new java.util.Random(Double.doubleToLongBits(c.x + c.z));
+            double age = c.age + pt;
+            for (int i = 0; i < 450; i++) {
+                double rx = (random.nextDouble() - 0.5) * c.width, ry = random.nextDouble() * c.height;
+                double rz = (random.nextDouble() - 0.5) * c.width;
+                double release = (1 - ry / c.height) * 22 + random.nextDouble() * 6;
+                double fly = Math.max(0, age - release);
+                double size = 0.035 * Math.max(0, 1 - fly / 35);
+                if (size <= 0) continue;
+                Vec3 p = new Vec3(c.x + rx + fly * 0.045 + Math.sin(fly * 0.3 + i) * fly * 0.006,
+                        c.y + ry + fly * fly * 0.0012 + fly * 0.006,
+                        c.z + rz + fly * 0.02 + Math.cos(fly * 0.25 + i) * fly * 0.006);
+                int shade = 45 + random.nextInt(70);
+                Vec3[][] faces = {
+                        {p.add(-size, -size, 0), p.add(size, -size, 0), p.add(size, size, 0), p.add(-size, size, 0)},
+                        {p.add(0, -size, -size), p.add(0, -size, size), p.add(0, size, size), p.add(0, size, -size)},
+                        {p.add(-size, 0, -size), p.add(size, 0, -size), p.add(size, 0, size), p.add(-size, 0, size)}};
+                for (Vec3[] face : faces) {
+                    for (Vec3 v : face) {
+                        solid.addVertex(m, (float) v.x, (float) v.y, (float) v.z)
+                                .setColor(shade + 12, shade, shade - 8, 255);
+                    }
+                }
+            }
+        }
+    }
+
     @SubscribeEvent
     static void render(RenderLevelStageEvent e) {
         if (e.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
@@ -251,6 +390,9 @@ public class Vfx {
         vc = buffers.getBuffer(RenderType.lightning());
 
         hexWall(mc.player, time);
+        birth(time);
+        runes(time);
+        crowns(mc, time, pt);
         FxState.ORBS.forEach((id, o) -> {
             Vec3 at = new Vec3(o.x + o.vx * pt, o.y + o.vy * pt, o.z + o.vz * pt);
             Vec3 back = new Vec3(o.vx, o.vy, o.vz).normalize().scale(-1);
@@ -297,6 +439,10 @@ public class Vfx {
             }
         });
         buffers.endBatch(RenderType.lightning());
+        if (!FxState.CLOUDS.isEmpty()) {
+            clouds(buffers.getBuffer(RenderType.debugQuads()), pt);
+            buffers.endBatch(RenderType.debugQuads());
+        }
         pose.popPose();
     }
 

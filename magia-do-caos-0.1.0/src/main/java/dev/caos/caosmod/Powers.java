@@ -40,6 +40,7 @@ public class Powers {
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
     private static final Map<UUID, Double> DISTANCE = new HashMap<>();
     private static final Map<UUID, Long> CAST = new HashMap<>();
+    private static final Map<UUID, Long> BIRTH = new HashMap<>();
     private static final Set<UUID> SHIELD = new HashSet<>();
     private static final Set<UUID> LEVITATING = new HashSet<>();
     private static final Set<UUID> GLIDING = new HashSet<>();
@@ -51,7 +52,9 @@ public class Powers {
         ChaosData d = p.getData(CaosMod.DATA);
         if (d.level < 1 || p.isSpectator() || !p.isAlive()) return;
 
-        if (action >= 100) {
+        if (action >= 200) {
+            if (d.level >= 3 && d.power == 5) Mind.illusion(p, d, action - 200);
+        } else if (action >= 100) {
             select(p, d, action - 100);
         } else if (action == Net.CYCLE) {
             drop(p);
@@ -112,6 +115,10 @@ public class Powers {
         SHIELD.remove(p.getUUID());
         d.power = power;
         Net.sync(p);
+    }
+
+    static void birth(ServerPlayer p) {
+        BIRTH.put(p.getUUID(), p.level().getGameTime() + 90);
     }
 
     static boolean spend(ServerPlayer p, ChaosData d, int cost) {
@@ -261,7 +268,8 @@ public class Powers {
     private static void broadcast(ServerPlayer p, ChaosData d, long time) {
         UUID id = p.getUUID();
         Entity held = HELD.get(id);
-        int pose = Dark.isWalking(p) ? FxState.DREAM
+        int pose = BIRTH.getOrDefault(id, 0L) > time ? FxState.BIRTH
+                : Dark.isWalking(p) ? FxState.DREAM
                 : CHARGING.containsKey(id) ? FxState.CHARGE
                 : SHIELD.contains(id) ? FxState.SHIELD
                 : held != null ? FxState.HOLD

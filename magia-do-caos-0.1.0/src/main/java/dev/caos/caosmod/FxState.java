@@ -5,7 +5,24 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Estado visual recebido pelo cliente. Sem classes de cliente aqui. */
 public class FxState {
-    public static final int NONE = 0, CHARGE = 1, CAST = 2, SHIELD = 3, FLOAT = 4, HOLD = 5, DREAM = 6;
+    public static final int NONE = 0, CHARGE = 1, CAST = 2, SHIELD = 3, FLOAT = 4, HOLD = 5, DREAM = 6, BIRTH = 7;
+
+    public static class Request {
+        public int owner, type;
+        public double x, y, z;
+    }
+
+    public static class Cloud {
+        public double x, y, z, width, height;
+        public int age;
+    }
+
+    public static final java.util.Queue<Request> REQUESTS = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    public static final java.util.List<Cloud> CLOUDS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public static final Map<Integer, Integer> CROWNS = new ConcurrentHashMap<>();
+    public static volatile java.util.List<java.util.List<org.joml.Vector3f>> runes = java.util.List.of();
+    public static volatile double[] birthAt;
+    public static volatile int birthAge;
 
     public static class Caster {
         public int pose, target = -1, corruption, ttl = 20, shieldHit, chargeTicks;

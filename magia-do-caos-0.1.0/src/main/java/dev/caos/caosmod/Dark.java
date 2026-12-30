@@ -7,11 +7,9 @@ import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
-import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
@@ -19,8 +17,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /** Nivel 5: 10 companheiro, 11 dreamwalking, e a corrupcao. */
 public class Dark {
-    private static final String COMPANION = "caos_companheiro_";
-
     private static class Walk {
         Mob mob;
         boolean hadNoAi;
@@ -45,24 +41,25 @@ public class Dark {
 
     private static void companion(ServerPlayer p, ChaosData d) {
         ServerLevel level = p.serverLevel();
-        String tag = COMPANION + p.getUUID();
-        List<? extends Wolf> mine = level.getEntities(EntityType.WOLF, w -> w.getTags().contains(tag));
+        List<? extends AbyssSpawn> mine = level.getEntities(CaosMod.ABYSS.get(),
+                a -> p.getUUID().equals(a.owner));
         if (p.isShiftKeyDown()) {
-            mine.forEach(Wolf::discard);
+            mine.forEach(AbyssSpawn::discard);
             return;
         }
         if (mine.size() >= 2) {
             p.displayClientMessage(Component.translatable("caosmod.limite"), true);
             return;
         }
-        Wolf wolf = EntityType.WOLF.create(level);
-        if (wolf == null || !Powers.spend(p, d, 80)) return;
-        wolf.moveTo(p.getX() + 1, p.getY(), p.getZ() + 1, p.getYRot(), 0);
-        wolf.tame(p);
-        wolf.addTag(tag);
-        wolf.setCustomName(Component.translatable("caosmod.companheiro"));
-        level.addFreshEntity(wolf);
-        level.sendParticles(Powers.RED, wolf.getX(), wolf.getY() + 0.5, wolf.getZ(), 60, 0.4, 0.5, 0.4, 0);
+        AbyssSpawn beast = CaosMod.ABYSS.get().create(level);
+        if (beast == null || !Powers.spend(p, d, 80)) return;
+        var spot = p.position().add(p.getLookAngle().multiply(1, 0, 1).normalize().scale(3));
+        beast.moveTo(spot.x, p.getY(), spot.z, p.getYRot(), 0);
+        beast.owner = p.getUUID();
+        level.addFreshEntity(beast);
+        level.sendParticles(Powers.RED, spot.x, p.getY() + 0.2, spot.z, 150, 0.9, 0.2, 0.9, 0);
+        level.sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE, spot.x, p.getY() + 0.5,
+                spot.z, 60, 0.6, 0.8, 0.6, 0.02);
         corrupt(p, d, 10);
     }
 
@@ -79,6 +76,11 @@ public class Dark {
         w.end = p.level().getGameTime() + 1200;
         mob.setNoAi(true);
         WALKS.put(p.getUUID(), w);
+        // o corpo sobe e fica flutuando enquanto a mente esta longe
+        p.setNoGravity(true);
+        if (p.level().noCollision(p, p.getBoundingBox().move(0, 1.2, 0))) {
+            p.teleportTo(p.getX(), p.getY() + 1.2, p.getZ());
+        }
         PacketDistributor.sendToPlayer(p, new Net.Dream(mob.getId()));
     }
 
@@ -133,6 +135,9 @@ public class Dark {
         Walk w = WALKS.remove(p.getUUID());
         if (w == null) return;
         w.mob.setNoAi(w.hadNoAi);
+        p.setNoGravity(false);
+        p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                net.minecraft.world.effect.MobEffects.SLOW_FALLING, 60, 0, false, false));
         if (!p.hasDisconnected()) PacketDistributor.sendToPlayer(p, new Net.Dream(-1));
     }
 }

@@ -73,7 +73,6 @@ public class ServerEvents {
     @SubscribeEvent
     static void serverTick(ServerTickEvent.Post e) {
         Reality.tick(e.getServer());
-        Dust.tick();
         Orbs.tick();
     }
 

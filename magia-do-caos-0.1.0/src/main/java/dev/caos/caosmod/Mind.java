@@ -40,13 +40,6 @@ public class Mind {
         } else if (boss) {
             p.displayClientMessage(Component.translatable("caosmod.forte_demais"), true);
             return;
-        } else if (d.power == 5) {
-            if (!Powers.spend(p, d, 25)) return;
-            target.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 160));
-            target.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 120));
-            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 120, 3));
-            if (target instanceof Mob mob) mob.setTarget(null);
-            Progression.addXp(p, 8);
         } else {
             if (!(target instanceof Mob mob) || !(target instanceof Enemy)) {
                 p.displayClientMessage(Component.translatable("caosmod.so_hostis"), true);
@@ -55,10 +48,42 @@ public class Mind {
             if (!Powers.spend(p, d, 40)) return;
             CONTROLLED.put(p.getUUID(), new Control(mob, p.level().getGameTime() + 400));
             mob.setTarget(null);
+            crown(mob);
             Progression.addXp(p, 12);
         }
         p.serverLevel().sendParticles(Powers.RED, target.getX(), target.getEyeY() + 0.3, target.getZ(),
                 25, 0.25, 0.15, 0.25, 0);
+    }
+
+    private static void crown(Mob mob) {
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntity(mob,
+                new Net.Fx(4, mob.getId(), new org.joml.Vector3f(), new org.joml.Vector3f(), 0F));
+    }
+
+    /** Ilusao no alvo (so um jogador atingido ve) ou no terreno (todos veem). */
+    static void illusion(ServerPlayer p, ChaosData d, int type) {
+        var level = p.serverLevel();
+        if (type != 9 && !Powers.spend(p, d, 25)) return;
+        EntityHitResult hit = Powers.aimEntity(p);
+        LivingEntity target = hit != null && hit.getEntity() instanceof LivingEntity living
+                && !Powers.protectedPlayer(p, living) ? living : null;
+        var at = target != null ? target.position() : p.pick(32, 1F, false).getLocation();
+        var packet = new Net.Fx(6, p.getId(), at.toVector3f(), new org.joml.Vector3f(), type);
+        if (type != 9 && target instanceof ServerPlayer victim) {
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(victim, packet);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, packet);
+            victim.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 120));
+        } else {
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayersInDimension(level, packet);
+        }
+        if (type == 9) return;
+        // criaturas perdem o alvo e vao atras da ilusao
+        for (Mob mob : level.getEntitiesOfClass(Mob.class,
+                new net.minecraft.world.phys.AABB(at, at).inflate(10), m -> m instanceof Enemy)) {
+            mob.setTarget(null);
+            mob.getNavigation().moveTo(at.x, at.y, at.z, 1);
+        }
+        Progression.addXp(p, 8);
     }
 
     static void tick(ServerPlayer p) {
@@ -66,6 +91,7 @@ public class Mind {
         if (c == null) return;
         Mob mob = c.mob();
         long time = p.level().getGameTime();
+        if (time % 20 == 0 && mob.isAlive()) crown(mob);
         if (!mob.isAlive() || mob.level() != p.level() || time > c.end()) {
             release(p);
             return;
