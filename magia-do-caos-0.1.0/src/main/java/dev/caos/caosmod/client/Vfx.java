@@ -56,16 +56,12 @@ public class Vfx {
             FxState.CASTERS.clear();
             FxState.ORBS.clear();
             FxState.IMPACTS.clear();
-            FxState.CLOUDS.clear();
             FxState.CROWNS.clear();
             FxState.runes = java.util.List.of();
             FxState.birthAt = null;
             return;
         }
         if (mc.isPaused()) return;
-        for (FxState.Cloud cloud : FxState.CLOUDS) {
-            if (++cloud.age > 65) FxState.CLOUDS.remove(cloud);
-        }
         FxState.CROWNS.forEach((id, ttl) -> {
             if (ttl <= 1) FxState.CROWNS.remove(id);
             else FxState.CROWNS.put(id, ttl - 1);
@@ -196,18 +192,11 @@ public class Vfx {
     /** Aura de fumaca vermelha que envolve o alvo preso. */
     private static void held(Player p, FxState.Caster c, Entity target, double time, float pt) {
         Vec3 base = target.getPosition(pt);
-        double height = target.getBbHeight(), radius = target.getBbWidth() * 0.7 + 0.15;
+        double height = target.getBbHeight();
         Vec3 mid = base.add(0, height / 2, 0);
-        for (int i = 0; i < 9; i++) {
-            double a = i * Math.PI * 2 / 9 + time * 0.09;
-            Vec3 low = base.add(Math.cos(a) * radius, -0.2, Math.sin(a) * radius);
-            Vec3 high = base.add(Math.cos(a + 1.6) * radius * 0.8, height + 0.35, Math.sin(a + 1.6) * radius * 0.8);
-            flame(low, high, 0.09, 0.22, time * 0.35 + i, 120);
-        }
-        sphere(mid, Math.max(radius, height * 0.55), 210, 0, 35, 22);
         for (int side = -1; side <= 1; side += 2) {
             Vec3 h = hand(p, c, side, pt);
-            for (int i = 0; i < 2; i++) flame(h, mid, 0.03, 0.3, -time * 0.5 + i * 3 + side, 200);
+            for (int i = 0; i < 2; i++) flame(h, mid, 0.012, 0.18, -time * 0.5 + i * 3 + side, 200);
         }
     }
 
@@ -344,36 +333,6 @@ public class Vfx {
         }
     }
 
-    /** Fragmentos solidos que se soltam de cima para baixo e voam com o vento. */
-    private static void clouds(VertexConsumer solid, float pt) {
-        for (FxState.Cloud c : FxState.CLOUDS) {
-            var random = new java.util.Random(Double.doubleToLongBits(c.x + c.z));
-            double age = c.age + pt;
-            for (int i = 0; i < 450; i++) {
-                double rx = (random.nextDouble() - 0.5) * c.width, ry = random.nextDouble() * c.height;
-                double rz = (random.nextDouble() - 0.5) * c.width;
-                double release = (1 - ry / c.height) * 22 + random.nextDouble() * 6;
-                double fly = Math.max(0, age - release);
-                double size = 0.035 * Math.max(0, 1 - fly / 35);
-                if (size <= 0) continue;
-                Vec3 p = new Vec3(c.x + rx + fly * 0.045 + Math.sin(fly * 0.3 + i) * fly * 0.006,
-                        c.y + ry + fly * fly * 0.0012 + fly * 0.006,
-                        c.z + rz + fly * 0.02 + Math.cos(fly * 0.25 + i) * fly * 0.006);
-                int shade = 45 + random.nextInt(70);
-                Vec3[][] faces = {
-                        {p.add(-size, -size, 0), p.add(size, -size, 0), p.add(size, size, 0), p.add(-size, size, 0)},
-                        {p.add(0, -size, -size), p.add(0, -size, size), p.add(0, size, size), p.add(0, size, -size)},
-                        {p.add(-size, 0, -size), p.add(size, 0, -size), p.add(size, 0, size), p.add(-size, 0, size)}};
-                for (Vec3[] face : faces) {
-                    for (Vec3 v : face) {
-                        solid.addVertex(m, (float) v.x, (float) v.y, (float) v.z)
-                                .setColor(shade + 12, shade, shade - 8, 255);
-                    }
-                }
-            }
-        }
-    }
-
     @SubscribeEvent
     static void render(RenderLevelStageEvent e) {
         if (e.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
@@ -439,10 +398,6 @@ public class Vfx {
             }
         });
         buffers.endBatch(RenderType.lightning());
-        if (!FxState.CLOUDS.isEmpty()) {
-            clouds(buffers.getBuffer(RenderType.debugQuads()), pt);
-            buffers.endBatch(RenderType.debugQuads());
-        }
         pose.popPose();
     }
 
@@ -454,6 +409,9 @@ public class Vfx {
         if (c == null) return;
         if (c.pose == FxState.CAST) e.getPoseStack().translate(-0.15, 0.12, -0.25);
         else if (c.pose == FxState.CHARGE) e.getPoseStack().translate(-0.1, 0.08 + Math.sin(c.chargeTicks) * 0.006, 0.05);
-        else if (c.pose == FxState.HOLD || c.pose == FxState.SHIELD) e.getPoseStack().translate(-0.18, 0.1, -0.12);
+        else if (c.pose == FxState.SHIELD) e.getPoseStack().translate(-0.18, 0.1, -0.12);
+        else if (c.pose == FxState.HOLD) { // braco erguido, como quem puxa o alvo
+            e.getPoseStack().translate(-0.16, 0.3 + Math.sin(mc.player.tickCount * 0.15) * 0.015, -0.2);
+        }
     }
 }

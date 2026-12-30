@@ -40,6 +40,7 @@ public class Powers {
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
     private static final Map<UUID, Double> DISTANCE = new HashMap<>();
     private static final Map<UUID, Long> CAST = new HashMap<>();
+    private static final Map<UUID, Integer> TORN = new HashMap<>();
     private static final Map<UUID, Long> BIRTH = new HashMap<>();
     private static final Set<UUID> SHIELD = new HashSet<>();
     private static final Set<UUID> LEVITATING = new HashSet<>();
@@ -206,32 +207,13 @@ public class Powers {
         if (e == null || !e.isAlive() || e instanceof ItemEntity || !spend(p, d, 40)) return;
         drop(p);
         ServerLevel level = p.serverLevel();
-        Vec3 c = e.getBoundingBox().getCenter();
-        if (tear) {
-            // seis pedacos voando: cabeca, bracos, corpo e pernas
-            double[][] parts = {{0, 1, 0}, {1, 0.3, 0}, {-1, 0.3, 0}, {0, 0.2, 1}, {0.5, -0.6, -0.5}, {-0.5, -0.6, 0.5}};
-            for (double[] v : parts) {
-                for (int i = 0; i < 25; i++) {
-                    level.sendParticles(RED, c.x + v[0] * i * 0.07, c.y + v[1] * i * 0.07,
-                            c.z + v[2] * i * 0.07, 2, 0.08, 0.08, 0.08, 0);
-                }
-            }
-            level.playSound(null, e.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 2F, 0.5F);
-        } else {
-            for (int i = 0; i < 200; i++) { // particulas sugadas para o centro
-                Vec3 v = new Vec3(level.random.nextGaussian(), level.random.nextGaussian(),
-                        level.random.nextGaussian()).normalize().scale(2);
-                level.sendParticles(net.minecraft.core.particles.ParticleTypes.REVERSE_PORTAL,
-                        c.x, c.y, c.z, 0, v.x, v.y, v.z, 0.05);
-                level.sendParticles(RED, c.x + v.x * 0.4, c.y + v.y * 0.4, c.z + v.z * 0.4, 1, 0, 0, 0, 0);
-            }
-            level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLASH, c.x, c.y, c.z, 1, 0, 0, 0, 0);
-            level.playSound(null, e.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1F, 1.6F);
-        }
+        level.playSound(null, e.blockPosition(), tear ? SoundEvents.PLAYER_ATTACK_CRIT : SoundEvents.GENERIC_EXPLODE.value(),
+                SoundSource.PLAYERS, 1.5F, tear ? 0.5F : 1.6F);
         if (e instanceof LivingEntity living) {
-            living.hurt(level.damageSources().indirectMagic(p, p), 40F);
+            living.hurt(level.damageSources().indirectMagic(p, p), living instanceof Player ? 40F : 1000F);
             if (living.isDeadOrDying()) {
-                if (!(living instanceof Player)) living.setInvisible(true);
+                Dust.burst(living, tear ? 8 : 9, p.getId());
+                if (tear) TORN.put(p.getUUID(), living.getId());
                 Progression.addXp(p, 12);
             }
         } else {
@@ -244,6 +226,11 @@ public class Powers {
     }
 
     public static void drop(ServerPlayer p) {
+        Integer torn = TORN.remove(p.getUUID());
+        if (torn != null && !p.hasDisconnected()) { // solta os pedacos que flutuavam
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                    new Net.Fx(10, torn, new Vector3f(), new Vector3f(), 0F));
+        }
         Entity e = HELD.remove(p.getUUID());
         if (e != null) e.setNoGravity(false);
     }
@@ -272,7 +259,7 @@ public class Powers {
                 : Dark.isWalking(p) ? FxState.DREAM
                 : CHARGING.containsKey(id) ? FxState.CHARGE
                 : SHIELD.contains(id) ? FxState.SHIELD
-                : held != null ? FxState.HOLD
+                : held != null || TORN.containsKey(id) ? FxState.HOLD
                 : CAST.getOrDefault(id, 0L) > time ? FxState.CAST
                 : LEVITATING.contains(id) ? FxState.FLOAT : FxState.NONE;
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new Net.Visual(p.getId(), pose,

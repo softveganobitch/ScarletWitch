@@ -167,11 +167,14 @@ public class Net {
                 hit.x = b.x; hit.y = b.y; hit.z = b.z;
                 hit.power = msg.power();
                 FxState.IMPACTS.put(msg.entity(), hit);
-            } else if (msg.kind() == 3) { // virou po
-                var cloud = new FxState.Cloud();
-                cloud.x = a.x; cloud.y = a.y; cloud.z = a.z;
-                cloud.width = b.x; cloud.height = b.y;
-                FxState.CLOUDS.add(cloud);
+            } else if (msg.kind() >= 7) { // 7 po, 8 despedacar, 9 implodir, 10 soltar
+                var broken = new FxState.Break();
+                broken.type = msg.kind() - 7;
+                broken.victimId = msg.entity();
+                broken.casterId = (int) msg.power();
+                // pega a criatura agora, antes de ela ser removida
+                broken.victim = ctx.player().level().getEntity(msg.entity());
+                FxState.BREAKS.add(broken);
             } else if (msg.kind() == 4) { // anel do controle mental
                 FxState.CROWNS.put(msg.entity(), 30);
             } else if (msg.kind() == 5) { // nascimento do Hex

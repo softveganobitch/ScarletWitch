@@ -5,13 +5,15 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3f;
 
-/** A vitima se desfaz em fragmentos (desenhados no cliente). */
+/** Avisa os clientes para desfazer a vitima (7 po, 8 pedacos, 9 implosao). */
 public class Dust {
     static void start(LivingEntity victim) {
-        var box = victim.getBoundingBox();
-        PacketDistributor.sendToPlayersTrackingEntityAndSelf(victim, new Net.Fx(3, victim.getId(),
-                new Vector3f((float) victim.getX(), (float) victim.getY(), (float) victim.getZ()),
-                new Vector3f((float) box.getXsize(), (float) box.getYsize(), 0), 0F));
+        burst(victim, 7, 0);
+    }
+
+    static void burst(LivingEntity victim, int kind, int casterId) {
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(victim,
+                new Net.Fx(kind, victim.getId(), new Vector3f(), new Vector3f(), casterId));
         if (!(victim instanceof Player)) victim.discard(); // o saque ja caiu na morte
     }
 }

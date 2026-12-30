@@ -12,13 +12,14 @@ public class FxState {
         public double x, y, z;
     }
 
-    public static class Cloud {
-        public double x, y, z, width, height;
-        public int age;
+    /** type 0 = po, 1 = despedacar, 2 = implodir, 3 = soltar os pedacos. */
+    public static class Break {
+        public net.minecraft.world.entity.Entity victim;
+        public int type, victimId, casterId;
     }
 
+    public static final java.util.Queue<Break> BREAKS = new java.util.concurrent.ConcurrentLinkedQueue<>();
     public static final java.util.Queue<Request> REQUESTS = new java.util.concurrent.ConcurrentLinkedQueue<>();
-    public static final java.util.List<Cloud> CLOUDS = new java.util.concurrent.CopyOnWriteArrayList<>();
     public static final Map<Integer, Integer> CROWNS = new ConcurrentHashMap<>();
     public static volatile java.util.List<java.util.List<org.joml.Vector3f>> runes = java.util.List.of();
     public static volatile double[] birthAt;
