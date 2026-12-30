@@ -29,6 +29,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 import org.joml.Vector3f;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 public class Powers {
     static final DustParticleOptions RED = new DustParticleOptions(new Vector3f(0.9F, 0.02F, 0.08F), 1.2F);
@@ -37,6 +38,8 @@ public class Powers {
     private static final Map<UUID, Long> CHARGING = new HashMap<>();
     private static final Map<UUID, Entity> HELD = new HashMap<>();
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
+    private static final Map<UUID, Double> DISTANCE = new HashMap<>();
+    private static final Map<UUID, Long> CAST = new HashMap<>();
     private static final Set<UUID> SHIELD = new HashSet<>();
     private static final Set<UUID> LEVITATING = new HashSet<>();
     private static final Set<UUID> GLIDING = new HashSet<>();
@@ -86,9 +89,13 @@ public class Powers {
             if (action == Net.PRESS) Zones.use(p, d);
         } else if (d.power >= 4 && d.power <= 6 && d.level >= 3) {
             if (action == Net.PRESS) Mind.use(p, d);
-        } else if (d.power == 1 && action == Net.PRESS) {
-            if (HELD.containsKey(p.getUUID())) throwHeld(p, d);
-            else grab(p, d);
+        } else if (d.power == 1) {
+            UUID id = p.getUUID();
+            if (action == Net.PRESS && !HELD.containsKey(id)) grab(p, d);
+            else if (action == Net.RELEASE) throwHeld(p, d);
+            else if (action == Net.IMPLODE || action == Net.TEAR) finish(p, d, action == Net.TEAR);
+            else if (action == Net.NEAR) DISTANCE.merge(id, -1.0, (a, b) -> Math.max(2, a + b));
+            else if (action == Net.FAR) DISTANCE.merge(id, 1.0, (a, b) -> Math.min(20, a + b));
         }
     }
 
@@ -98,6 +105,7 @@ public class Powers {
             return false;
         }
         d.energy -= cost;
+        CAST.put(p.getUUID(), p.level().getGameTime() + 8);
         Net.sync(p);
         return true;
     }
@@ -127,12 +135,9 @@ public class Powers {
         Vec3 from = p.getEyePosition().add(0, -0.3, 0);
         Vec3 end = hit != null ? hit.getEntity().getBoundingBox().getCenter()
                 : p.pick(RANGE, 1F, false).getLocation();
-        Vec3 line = end.subtract(from);
-        int steps = (int) (line.length() * 3);
-        for (int i = 2; i < steps; i++) {
-            Vec3 point = from.add(line.scale((double) i / steps));
-            level.sendParticles(RED, point.x, point.y, point.z, 2, 0.05, 0.05, 0.05, 0);
-        }
+        Vec3 start = from.add(p.getLookAngle().scale(0.6));
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new Net.Fx(0, p.getId(),
+                start.toVector3f(), end.toVector3f(), charge));
         level.playSound(null, p.blockPosition(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 1F, 1.2F);
 
         if (hit != null && hit.getEntity() instanceof LivingEntity target && !protectedPlayer(p, target)
@@ -169,6 +174,7 @@ public class Powers {
         if (target != null) {
             target.setNoGravity(true);
             HELD.put(p.getUUID(), target);
+            DISTANCE.put(p.getUUID(), Math.max(3, Math.min(20, (double) target.distanceTo(p))));
         }
     }
 
@@ -183,6 +189,49 @@ public class Powers {
                 && living.hurt(p.damageSources().indirectMagic(p, p), 3F)) {
             e.setDeltaMovement(p.getLookAngle().scale(1.8));
             Progression.addXp(p, 8);
+        }
+    }
+
+    /** Implodir (clique esquerdo) ou despedacar (clique direito) o que esta preso. */
+    private static void finish(ServerPlayer p, ChaosData d, boolean tear) {
+        Entity e = HELD.get(p.getUUID());
+        if (e == null || !e.isAlive() || e instanceof ItemEntity || !spend(p, d, 40)) return;
+        drop(p);
+        ServerLevel level = p.serverLevel();
+        Vec3 c = e.getBoundingBox().getCenter();
+        if (tear) {
+            // seis pedacos voando: cabeca, bracos, corpo e pernas
+            double[][] parts = {{0, 1, 0}, {1, 0.3, 0}, {-1, 0.3, 0}, {0, 0.2, 1}, {0.5, -0.6, -0.5}, {-0.5, -0.6, 0.5}};
+            for (double[] v : parts) {
+                for (int i = 0; i < 25; i++) {
+                    level.sendParticles(RED, c.x + v[0] * i * 0.07, c.y + v[1] * i * 0.07,
+                            c.z + v[2] * i * 0.07, 2, 0.08, 0.08, 0.08, 0);
+                }
+            }
+            level.playSound(null, e.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 2F, 0.5F);
+        } else {
+            for (int i = 0; i < 200; i++) { // particulas sugadas para o centro
+                Vec3 v = new Vec3(level.random.nextGaussian(), level.random.nextGaussian(),
+                        level.random.nextGaussian()).normalize().scale(2);
+                level.sendParticles(net.minecraft.core.particles.ParticleTypes.REVERSE_PORTAL,
+                        c.x, c.y, c.z, 0, v.x, v.y, v.z, 0.05);
+                level.sendParticles(RED, c.x + v.x * 0.4, c.y + v.y * 0.4, c.z + v.z * 0.4, 1, 0, 0, 0, 0);
+            }
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLASH, c.x, c.y, c.z, 1, 0, 0, 0, 0);
+            level.playSound(null, e.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1F, 1.6F);
+        }
+        if (e instanceof LivingEntity living) {
+            living.hurt(level.damageSources().indirectMagic(p, p), 40F);
+            if (living.isDeadOrDying()) {
+                if (!(living instanceof Player)) living.setInvisible(true);
+                Progression.addXp(p, 12);
+            }
+        } else {
+            if (e instanceof FallingBlockEntity block) {
+                level.levelEvent(2001, block.blockPosition(),
+                        net.minecraft.world.level.block.Block.getId(block.getBlockState()));
+            }
+            e.discard();
         }
     }
 
@@ -206,23 +255,26 @@ public class Powers {
         CHARGING.remove(p.getUUID());
     }
 
+    /** Conta aos clientes o que o jogador esta fazendo, para os efeitos. */
+    private static void broadcast(ServerPlayer p, ChaosData d, long time) {
+        UUID id = p.getUUID();
+        Entity held = HELD.get(id);
+        int pose = Dark.isWalking(p) ? FxState.DREAM
+                : CHARGING.containsKey(id) ? FxState.CHARGE
+                : SHIELD.contains(id) ? FxState.SHIELD
+                : held != null ? FxState.HOLD
+                : CAST.getOrDefault(id, 0L) > time ? FxState.CAST
+                : LEVITATING.contains(id) ? FxState.FLOAT : FxState.NONE;
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p, new Net.Visual(p.getId(), pose,
+                held == null ? -1 : held.getId(), d.corruption));
+    }
+
     public static void tick(ServerPlayer p) {
         ChaosData d = p.getData(CaosMod.DATA);
         if (d.level < 1) return;
         long time = p.level().getGameTime();
         UUID id = p.getUUID();
         if (SHIELD.contains(id)) {
-            Vec3 look = p.getLookAngle();
-            Vec3 side = new Vec3(-look.z, 0, look.x).normalize();
-            Vec3 up = side.cross(look).normalize();
-            Vec3 center = p.getEyePosition().add(look.scale(1.3)).add(0, -0.3, 0);
-            if (time % 3 == 0) {
-                for (int i = 0; i < 20; i++) {
-                    double a = i * Math.PI / 10;
-                    Vec3 v = center.add(side.scale(Math.cos(a))).add(up.scale(Math.sin(a)));
-                    p.serverLevel().sendParticles(RED, v.x, v.y, v.z, 1, 0, 0, 0, 0);
-                }
-            }
             if (time % 2 == 0) d.energy--;
             if (d.energy <= 0) SHIELD.remove(id);
         }
@@ -253,16 +305,16 @@ public class Powers {
             if (!e.isAlive() || e.level() != p.level() || e.distanceTo(p) > RANGE + 8 || d.energy <= 0) {
                 drop(p);
             } else {
-                Vec3 goal = p.getEyePosition().add(p.getLookAngle().scale(4)).add(0, -e.getBbHeight() / 2, 0);
+                Vec3 goal = p.getEyePosition().add(p.getLookAngle().scale(DISTANCE.getOrDefault(p.getUUID(), 4.0))).add(0, -e.getBbHeight() / 2, 0);
                 e.setDeltaMovement(goal.subtract(e.position()).scale(0.35));
                 e.hurtMarked = true;
                 e.fallDistance = 0;
-                p.serverLevel().sendParticles(RED, e.getX(), e.getY(0.5), e.getZ(), 3, 0.3, 0.3, 0.3, 0);
                 if (time % 4 == 0) d.energy--;
             }
         } else if (!SHIELD.contains(id) && !LEVITATING.contains(id) && time % 2 == 0 && d.energy < d.maxEnergy()) {
             d.energy++;
         }
         if (time % 5 == 0) Net.sync(p);
+        if (time % 2 == 0) broadcast(p, d, time);
     }
 }

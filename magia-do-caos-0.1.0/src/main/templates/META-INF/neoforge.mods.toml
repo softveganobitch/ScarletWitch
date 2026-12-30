@@ -91,3 +91,6 @@ Magia do caos com progressao.
 # stop your mod loading on the server for example.
 #[features.${mod_id}]
 #openGLVersion="[3.2,)"
+
+[[mixins]]
+config="caosmod.mixins.json"

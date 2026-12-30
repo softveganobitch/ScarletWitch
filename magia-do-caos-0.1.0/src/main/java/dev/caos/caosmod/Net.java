@@ -1,6 +1,7 @@
 package dev.caos.caosmod;
 
 import io.netty.buffer.ByteBuf;
+import org.joml.Vector3f;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -10,7 +11,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public class Net {
-    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2;
+    public static final int PRESS = 0, RELEASE = 1, CYCLE = 2, IMPLODE = 3, TEAR = 4, NEAR = 5, FAR = 6;
 
     public record Action(int action) implements CustomPacketPayload {
         public static final Type<Action> TYPE =
@@ -79,6 +80,36 @@ public class Net {
         public Type<DreamInput> type() { return TYPE; }
     }
 
+    public record Visual(int entity, int pose, int target, int corruption) implements CustomPacketPayload {
+        public static final Type<Visual> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "visual"));
+        public static final StreamCodec<ByteBuf, Visual> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Visual::entity,
+                ByteBufCodecs.VAR_INT, Visual::pose,
+                ByteBufCodecs.VAR_INT, Visual::target,
+                ByteBufCodecs.VAR_INT, Visual::corruption,
+                Visual::new);
+
+        @Override
+        public Type<Visual> type() { return TYPE; }
+    }
+
+    /** type 0 = feixe da rajada, 1 = escudo atingido. */
+    public record Fx(int kind, int entity, Vector3f from, Vector3f to, float power) implements CustomPacketPayload {
+        public static final Type<Fx> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "fx"));
+        public static final StreamCodec<ByteBuf, Fx> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Fx::kind,
+                ByteBufCodecs.VAR_INT, Fx::entity,
+                ByteBufCodecs.VECTOR3F, Fx::from,
+                ByteBufCodecs.VECTOR3F, Fx::to,
+                ByteBufCodecs.FLOAT, Fx::power,
+                Fx::new);
+
+        @Override
+        public Type<Fx> type() { return TYPE; }
+    }
+
     public static volatile int dream = -1;
 
     public static volatile HexInfo hex = new HexInfo(false, 0, 0);
@@ -90,6 +121,23 @@ public class Net {
         var registrar = event.registrar("1");
         registrar.playToServer(Action.TYPE, Action.CODEC, (msg, ctx) -> {
             if (ctx.player() instanceof ServerPlayer player) Powers.handle(player, msg.action());
+        });
+        registrar.playToClient(Visual.TYPE, Visual.CODEC, (msg, ctx) -> {
+            var c = FxState.CASTERS.computeIfAbsent(msg.entity(), k -> new FxState.Caster());
+            c.pose = msg.pose();
+            c.target = msg.target();
+            c.corruption = msg.corruption();
+            c.ttl = 20;
+        });
+        registrar.playToClient(Fx.TYPE, Fx.CODEC, (msg, ctx) -> {
+            if (msg.kind() == 0) {
+                Vector3f a = msg.from(), b = msg.to();
+                FxState.BEAMS.add(new FxState.Beam(new float[] {a.x, a.y, a.z},
+                        new float[] {b.x, b.y, b.z}, msg.power()));
+            } else {
+                var c = FxState.CASTERS.get(msg.entity());
+                if (c != null) c.shieldHit = 10;
+            }
         });
         registrar.playToClient(Dream.TYPE, Dream.CODEC, (msg, ctx) -> dream = msg.entity());
         registrar.playToServer(DreamInput.TYPE, DreamInput.CODEC, (msg, ctx) -> {

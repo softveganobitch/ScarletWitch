@@ -59,6 +59,8 @@ public class ServerEvents {
         ChaosData d = p.getData(CaosMod.DATA);
         d.energy = Math.max(0, d.energy - Math.round(e.getAmount() * 2));
         e.setCanceled(true);
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                new Net.Fx(1, p.getId(), new org.joml.Vector3f(), new org.joml.Vector3f(), 0F));
         Net.sync(p);
     }
 

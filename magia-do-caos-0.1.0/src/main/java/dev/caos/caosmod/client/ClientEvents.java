@@ -79,8 +79,30 @@ public class ClientEvents {
             in.shiftKeyDown = false;
         }
 
+        private static boolean holding() {
+            var player = Minecraft.getInstance().player;
+            if (player == null) return false;
+            var c = dev.caos.caosmod.FxState.CASTERS.get(player.getId());
+            return c != null && c.pose == dev.caos.caosmod.FxState.HOLD;
+        }
+
+        /** Rolar o mouse aproxima ou afasta o que esta preso. */
+        @SubscribeEvent
+        static void scroll(InputEvent.MouseScrollingEvent e) {
+            if (!holding() || e.getScrollDeltaY() == 0) return;
+            PacketDistributor.sendToServer(new Net.Action(e.getScrollDeltaY() > 0 ? Net.FAR : Net.NEAR));
+            e.setCanceled(true);
+        }
+
         @SubscribeEvent
         static void click(InputEvent.InteractionKeyMappingTriggered e) {
+            if (holding()) {
+                if (e.isAttack()) PacketDistributor.sendToServer(new Net.Action(Net.IMPLODE));
+                else if (e.isUseItem()) PacketDistributor.sendToServer(new Net.Action(Net.TEAR));
+                e.setCanceled(true);
+                e.setSwingHand(false);
+                return;
+            }
             if (Net.dream < 0) return;
             if (e.isAttack()) attack = true;
             e.setCanceled(true);
@@ -124,6 +146,11 @@ public class ClientEvents {
                 seen.setYRot(mc.player.getYRot());
                 seen.setXRot(mc.player.getXRot());
                 seen.setYHeadRot(mc.player.getYRot());
+                // o corpo fica parado (o jogo mantinha o ultimo movimento)
+                mc.player.xxa = 0;
+                mc.player.zza = 0;
+                mc.player.setJumping(false);
+                mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, 0);
                 PacketDistributor.sendToServer(new Net.DreamInput(forward, strafe, jump, attack));
                 attack = false;
                 dreaming = true;
