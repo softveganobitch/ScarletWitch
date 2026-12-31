@@ -13,7 +13,13 @@ public class FxState {
     }
 
     public static final java.util.List<Spell> SPELLS = new java.util.concurrent.CopyOnWriteArrayList<>();
-    public static volatile int openGrimoire = -1, selectedSpell;
+    public static volatile net.minecraft.nbt.CompoundTag openBook;
+
+    public static class Floating {
+        public int spell = -1, previous = -1, turn = 100, ttl, age;
+    }
+
+    public static final Map<Integer, Floating> BOOKS = new ConcurrentHashMap<>();
     public static volatile boolean openAstral;
 
     public static class Request {

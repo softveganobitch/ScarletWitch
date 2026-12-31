@@ -116,6 +116,16 @@ public class Net {
         public Type<Recent> type() { return TYPE; }
     }
 
+    public record Book(net.minecraft.nbt.CompoundTag data) implements CustomPacketPayload {
+        public static final Type<Book> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "book"));
+        public static final StreamCodec<ByteBuf, Book> CODEC =
+                ByteBufCodecs.TRUSTED_COMPOUND_TAG.map(Book::new, Book::data);
+
+        @Override
+        public Type<Book> type() { return TYPE; }
+    }
+
     public record Runes(java.util.List<java.util.List<Vector3f>> groups) implements CustomPacketPayload {
         public static final Type<Runes> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "runes"));
@@ -145,6 +155,7 @@ public class Net {
         });
         registrar.playToClient(Runes.TYPE, Runes.CODEC, (msg, ctx) -> FxState.runes = msg.groups());
         registrar.playToClient(Form.TYPE, Form.CODEC, (msg, ctx) -> FxState.shape(msg.entity(), msg.look()));
+        registrar.playToClient(Book.TYPE, Book.CODEC, (msg, ctx) -> FxState.openBook = msg.data());
         registrar.playToClient(Recent.TYPE, Recent.CODEC, (msg, ctx) -> FxState.recentForms = msg.list());
         registrar.playToClient(Fx.TYPE, Fx.CODEC, (msg, ctx) -> {
             Vector3f a = msg.from(), b = msg.to();
@@ -173,6 +184,14 @@ public class Net {
                 broken.casterId = (int) a.x; // qual membro
                 broken.victim = ctx.player().level().getEntity(msg.entity());
                 FxState.BREAKS.add(broken);
+            } else if (msg.kind() == 26) { // o Darkhold flutuando
+                var book = FxState.BOOKS.computeIfAbsent(msg.entity(), k -> new FxState.Floating());
+                if (book.spell != (int) msg.power()) {
+                    book.previous = book.spell;
+                    book.spell = (int) msg.power();
+                    book.turn = 0;
+                }
+                book.ttl = 30;
             } else if (msg.kind() >= 30) { // feitico do Darkhold
                 var s = new FxState.Spell();
                 s.spell = msg.kind() - 30;
@@ -181,9 +200,6 @@ public class Net {
                 s.x = a.x; s.y = a.y; s.z = a.z;
                 s.fromX = b.x; s.fromY = b.y; s.fromZ = b.z;
                 FxState.SPELLS.add(s);
-            } else if (msg.kind() == 20) { // abrir o grimorio
-                FxState.selectedSpell = msg.entity();
-                FxState.openGrimoire = (int) msg.power();
             } else if (msg.kind() == 21) { // escolher o modo astral
                 FxState.openAstral = true;
             } else if (msg.kind() >= 22 && msg.kind() <= 25) { // pomar (22, 23) e nevoa (25)

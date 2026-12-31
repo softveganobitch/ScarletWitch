@@ -83,11 +83,32 @@ public class ServerEvents {
     }
 
     @SubscribeEvent
+    static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent e) {
+        SpellKit.shutdown();
+    }
+
+    /** Criaturas invocadas e aliados nao se voltam contra quem os chamou. */
+    @SubscribeEvent
+    static void loyal(LivingChangeTargetEvent e) {
+        var victim = e.getNewAboutToBeSetTarget();
+        if (victim != null && victim.getUUID().toString()
+                .equals(e.getEntity().getPersistentData().getString("caosAliado"))) e.setCanceled(true);
+    }
+
+    /** Sobrou de uma sessao anterior: a invocacao temporaria nao volta. */
+    @SubscribeEvent
+    static void leftover(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
+        if (!e.getLevel().isClientSide && e.loadedFromDisk()
+                && e.getEntity().getPersistentData().getBoolean("caosTemporario")) e.setCanceled(true);
+    }
+
+    @SubscribeEvent
     static void serverTick(ServerTickEvent.Post e) {
         Reality.tick(e.getServer());
         Orbs.tick();
         Grimoire.serverTick();
         Orchard.tick();
+        SpellKit.tick();
         Wundagore.tick(e.getServer());
     }
 

@@ -57,7 +57,7 @@ public class Powers {
             return;
         }
         if (d.level < 1 || p.isSpectator() || !p.isAlive()) return;
-        if (action >= 500) {
+        if (action >= 500 && action < 1000) {
             Morph.pick(p, d, action - 500);
             return;
         }

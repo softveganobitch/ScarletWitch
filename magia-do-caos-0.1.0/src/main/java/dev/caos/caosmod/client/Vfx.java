@@ -70,6 +70,7 @@ public class Vfx {
         }
         if (mc.isPaused()) return;
         SpellFx.tick();
+        BookFx.tick();
         trailTick(mc);
         for (var w = FxState.WORLD.poll(); w != null; w = FxState.WORLD.poll()) {
             if (w.kind == 22) OrchardFx.start(w.owner, net.minecraft.core.BlockPos.containing(w.x, w.y, w.z));
@@ -820,6 +821,7 @@ public class Vfx {
             if (c.pose == FxState.BEAM) beam(p, c, time, pt);
             if (c.pose == FxState.SHIELD) barrier(p, c, time, pt);
         });
+        BookFx.embers(mc, e.getCamera(), time, pt);
         buffers.endBatch(RenderType.lightning());
         // nevoa vermelha por ultimo, para nao esconder as chamas do outro lado
         vc = buffers.getBuffer(RenderType.debugQuads());
@@ -827,6 +829,7 @@ public class Vfx {
             if (c.pose == FxState.SHIELD && mc.level.getEntity(id) instanceof Player p) barrierHaze(p, c, time, pt);
         });
         MistFx.body(mc, e.getCamera(), time, pt);
+        BookFx.paper(mc, e.getCamera(), pt);
         buffers.endBatch(RenderType.debugQuads());
         pose.popPose();
     }

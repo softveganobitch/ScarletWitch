@@ -1,5 +1,6 @@
 package dev.caos.caosmod;
 
+import dev.caos.caosmod.SpellKit.Aim;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,15 +34,6 @@ import org.joml.Vector3f;
 
 /** Feiticos do Darkhold. */
 public class Grimoire {
-    public static final String[] NAMES = {"astral", "sonho", "criaturas", "pomar", "reflexos", "silencio",
-            "desfiar", "esmagar", "invasao", "nevoa", "runas_contencao", "ruina"};
-    private static final int[] COST = {30, 0, 70, 60, 40, 50, 90, 60, 70, 80, 0, 150};
-    /** Feiticos perdidos quando o livro e destruido. */
-    private static final int FORBIDDEN = (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 11);
-    /** Feiticos retirados do livro (silencio, desfiar, esmagar, invasao, runas); o numero deles fica reservado. */
-    public static final int REMOVED = (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 10);
-    private static final int ALL = ((1 << NAMES.length) - 1) & ~REMOVED;
-    private static final int STARTING = 1 | (1 << 1); // projecao astral e dreamwalking
     private static final int STUDY_TIME = 900;
 
     private static class Astral {
@@ -57,6 +49,8 @@ public class Grimoire {
     private record Mist(ServerLevel level, Vec3 origin, Vec3 dir, UUID owner, long start) {}
 
     private static final Map<UUID, Astral> ASTRAL = new HashMap<>();
+    private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
+    private static final int FAVORITES = 8;
     private static final Map<UUID, int[]> POSE = new HashMap<>(); // pose, ticks restantes
     private static final List<Mist> MISTS = new ArrayList<>();
     private static final List<AbyssSpawn> HUNTERS = new ArrayList<>();
@@ -79,6 +73,45 @@ public class Grimoire {
         POSE.put(p.getUUID(), new int[] {pose, ticks});
     }
 
+    /** Feiticos conhecidos, guardados pelo nome (versoes antigas usavam um numero). */
+    private static CompoundTag known(ServerPlayer p) {
+        CompoundTag tag = saved(p);
+        if (tag.contains("caosFeiticos")) {
+            int mask = tag.getInt("caosFeiticos");
+            String[] old = {"astral", "sonho", "criaturas", "pomar", "", "", "", "", "", "nevoa", "", "ruina"};
+            CompoundTag list = tag.getCompound("caosSabidos");
+            for (int i = 0; i < old.length; i++) {
+                if ((mask & (1 << i)) != 0 && !old[i].isEmpty()) list.putBoolean(old[i], true);
+            }
+            tag.put("caosSabidos", list);
+            tag.remove("caosFeiticos");
+            tag.remove("caosFeitico");
+            store(p, tag);
+        }
+        return tag.getCompound("caosSabidos");
+    }
+
+    private static boolean knows(ServerPlayer p, int spell) {
+        return spell >= 0 && spell < Spells.ALL.size() && known(p).getBoolean(Spells.ALL.get(spell).id());
+    }
+
+    private static void learn(ServerPlayer p, int... spells) {
+        CompoundTag list = known(p);
+        for (int spell : spells) list.putBoolean(Spells.ALL.get(spell).id(), true);
+        CompoundTag tag = saved(p);
+        tag.put("caosSabidos", list);
+        store(p, tag);
+    }
+
+    private static int selected(ServerPlayer p) {
+        return Spells.indexOf(saved(p).getString("caosEscolhido"));
+    }
+
+    private static int[] favorites(ServerPlayer p) {
+        String text = saved(p).getString("caosFavoritos");
+        return java.util.Arrays.stream(text.split(",")).mapToInt(Spells::indexOf).filter(i -> i >= 0).toArray();
+    }
+
     static boolean traveling(ServerPlayer p) {
         Astral a = ASTRAL.get(p.getUUID());
         return a != null && !a.study;
@@ -89,15 +122,15 @@ public class Grimoire {
         CompoundTag tag = saved(p);
         boolean first = !tag.getBoolean("caosDarkhold");
         tag.putBoolean("caosDarkhold", true);
-        tag.putInt("caosFeiticos", tag.getInt("caosFeiticos") | STARTING);
         store(p, tag);
+        learn(p, Spells.ASTRAL, Spells.SONHO);
         ChaosData d = p.getData(CaosMod.DATA);
         if (d.level < ChaosData.MAX_LEVEL) d.setLevel(ChaosData.MAX_LEVEL);
         if (first) {
             d.corruption = Math.min(100, d.corruption + 15);
             p.sendSystemMessage(Component.translatable("caosmod.darkhold_lido"));
             sound(p.serverLevel(), p.position(), SoundEvents.ELDER_GUARDIAN_CURSE, 0.6F, 0.6F);
-            fx(p, 10, p, p.position());
+            fx(p, Spells.ASTRAL, p, p.position());
             pose(p, FxState.RITUAL, 40);
         }
         Net.sync(p);
@@ -107,8 +140,8 @@ public class Grimoire {
     static void unlockAll(ServerPlayer p) {
         CompoundTag tag = saved(p);
         tag.putBoolean("caosDarkhold", true);
-        tag.putInt("caosFeiticos", ALL);
         store(p, tag);
+        for (int i = 0; i < Spells.ALL.size(); i++) learn(p, i);
         ItemStackGiver.give(p);
         p.sendSystemMessage(Component.translatable("caosmod.tudo_liberado"));
     }
@@ -116,40 +149,91 @@ public class Grimoire {
     static void reset(ServerPlayer p) {
         stop(p);
         CompoundTag tag = saved(p);
-        tag.remove("caosDarkhold");
-        tag.remove("caosFeiticos");
-        tag.remove("caosFeitico");
+        for (String key : new String[] {"caosDarkhold", "caosFeiticos", "caosFeitico", "caosSabidos",
+                "caosEscolhido", "caosFavoritos"}) {
+            tag.remove(key);
+        }
         store(p, tag);
     }
 
     private static void open(ServerPlayer p) {
-        CompoundTag tag = saved(p);
-        int mask = tag.getInt("caosFeiticos");
-        if (mask == 0) {
+        CompoundTag list = known(p);
+        if (list.isEmpty()) {
             p.displayClientMessage(Component.translatable("caosmod.sem_darkhold"), true);
             return;
         }
-        PacketDistributor.sendToPlayer(p, new Net.Fx(20, tag.getInt("caosFeitico"), new Vector3f(),
-                new Vector3f(), mask));
+        CompoundTag book = new CompoundTag();
+        book.putIntArray("sabidos", java.util.stream.IntStream.range(0, Spells.ALL.size())
+                .filter(i -> list.getBoolean(Spells.ALL.get(i).id())).toArray());
+        book.putIntArray("favoritos", favorites(p));
+        book.putInt("escolhido", selected(p));
+        PacketDistributor.sendToPlayer(p, new Net.Book(book));
+    }
+
+    private static void select(ServerPlayer p, ChaosData d, int spell) {
+        if (d.level < 5 || !knows(p, spell)) return;
+        CompoundTag tag = saved(p);
+        tag.putString("caosEscolhido", Spells.ALL.get(spell).id());
+        store(p, tag);
+        Powers.drop(p);
+        Dark.stop(p);
+        d.power = 14;
+        Net.sync(p);
+        showBook(p);
+        p.displayClientMessage(Component.literal(Spells.ALL.get(spell).name()), true);
+    }
+
+    private static void favorite(ServerPlayer p, int spell) {
+        if (!knows(p, spell)) return;
+        List<String> list = new ArrayList<>();
+        for (int i : favorites(p)) list.add(Spells.ALL.get(i).id());
+        String id = Spells.ALL.get(spell).id();
+        if (!list.remove(id)) {
+            if (list.size() >= FAVORITES) {
+                p.displayClientMessage(Component.literal("Você já tem 8 favoritos."), true);
+            } else {
+                list.add(id);
+            }
+        }
+        CompoundTag tag = saved(p);
+        tag.putString("caosFavoritos", String.join(",", list));
+        store(p, tag);
+        open(p);
+    }
+
+    /** Proximo favorito (shift + roda do mouse). */
+    private static void cycle(ServerPlayer p, ChaosData d, int step) {
+        int[] list = favorites(p);
+        if (list.length == 0) {
+            p.displayClientMessage(Component.literal("Marque favoritos no livro (botão direito)."), true);
+            return;
+        }
+        int now = -1, current = selected(p);
+        for (int i = 0; i < list.length; i++) {
+            if (list[i] == current) now = i;
+        }
+        select(p, d, list[Math.floorMod(now + step, list.length)]);
+    }
+
+    /** O livro flutuando, para todos verem a pagina aberta. */
+    private static void showBook(ServerPlayer p) {
+        int spell = selected(p);
+        if (spell < 0 || !saved(p).getBoolean("caosDarkhold")) return;
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                new Net.Fx(26, p.getId(), new Vector3f(), new Vector3f(), spell));
     }
 
     static void action(ServerPlayer p, ChaosData d, int action) {
         if (action == Net.GRIMOIRE) {
             open(p);
+        } else if (action == 3000 || action == 3001) {
+            if (d.power == 14) cycle(p, d, action == 3000 ? 1 : -1);
+        } else if (action >= 2000) {
+            favorite(p, action - 2000);
+        } else if (action >= 1000) {
+            select(p, d, action - 1000);
         } else if (action >= 400) {
             if (d.level >= 5 && !ASTRAL.containsKey(p.getUUID())) astral(p, d, action == 401);
-        } else {
-            int spell = action - 300;
-            if (spell < 0 || spell >= NAMES.length || (REMOVED & (1 << spell)) != 0 || d.level < 5
-                    || (saved(p).getInt("caosFeiticos") & (1 << spell)) == 0) return;
-            CompoundTag tag = saved(p);
-            tag.putInt("caosFeitico", spell);
-            store(p, tag);
-            Powers.drop(p);
-            Dark.stop(p);
-            d.power = 14;
-            Net.sync(p);
-            p.displayClientMessage(Component.translatable("caosmod.feitico." + NAMES[spell]), true);
         }
     }
 
@@ -163,13 +247,12 @@ public class Grimoire {
             stop(p);
             return;
         }
-        CompoundTag tag = saved(p);
-        int spell = tag.getInt("caosFeitico");
-        if ((tag.getInt("caosFeiticos") & (1 << spell) & ~REMOVED) == 0) {
+        int spell = selected(p);
+        if (!knows(p, spell)) {
             open(p);
             return;
         }
-        if (spell == 0) {
+        if (spell == Spells.ASTRAL) {
             PacketDistributor.sendToPlayer(p, new Net.Fx(21, 0, new Vector3f(), new Vector3f(), 0F));
             return;
         }
@@ -179,14 +262,47 @@ public class Grimoire {
         }
         ServerLevel level = p.serverLevel();
         switch (spell) {
-            case 1 -> Dark.use(p, d);
-            case 2 -> creatures(p, d);
-            case 3 -> Orchard.cast(p, d, COST[3]);
-            case 4 -> reflection(p, d);
-            case 9 -> mist(p, d);
-            case 11 -> ruin(p, d);
-            default -> {}
+            case Spells.SONHO -> Dark.use(p, d);
+            case Spells.CRIATURAS -> creatures(p, d);
+            case Spells.POMAR -> Orchard.cast(p, d, Spells.ALL.get(spell).cost());
+            case Spells.NEVOA -> mist(p, d);
+            case Spells.RUINA -> ruin(p, d);
+            default -> generic(p, d, spell);
         }
+    }
+
+    /** Os demais feiticos: acha o alvo, cobra a energia e executa. */
+    private static void generic(ServerPlayer p, ChaosData d, int index) {
+        Spells.Spell spell = Spells.ALL.get(index);
+        long now = p.level().getGameTime();
+        if (now < COOLDOWN.getOrDefault(p.getUUID(), 0L)) return;
+        Aim aim = spell.effect().aim();
+        LivingEntity victim = null;
+        Vec3 point = p.position();
+        if (aim == Aim.ENTITY || aim == Aim.CONTROL) {
+            victim = target(p);
+            if (victim == null) return;
+            if (aim == Aim.CONTROL && Powers.boss(victim)) {
+                p.displayClientMessage(Component.translatable("caosmod.forte_demais"), true);
+                return;
+            }
+            point = victim.position();
+        } else if (aim == Aim.POINT) {
+            HitResult hit = p.pick(48, 1F, false);
+            if (hit.getType() == HitResult.Type.MISS) {
+                p.displayClientMessage(Component.translatable("caosmod.sem_alvo"), true);
+                return;
+            }
+            point = hit.getLocation();
+        }
+        if (!Powers.spend(p, d, spell.cost())) return;
+        COOLDOWN.put(p.getUUID(), now + (spell.cost() >= 100 ? 200 : 20));
+        ServerLevel level = p.serverLevel();
+        fx(p, index, victim != null ? victim : p, point);
+        sound(level, p.position(), SoundEvents.EVOKER_CAST_SPELL, 1F, 0.6F + p.getRandom().nextFloat() * 0.6F);
+        pose(p, aim == Aim.SELF ? FxState.RITUAL : FxState.GRIP, 16);
+        spell.effect().run().accept(new SpellKit.Cast(p, level, point, victim));
+        cost(p, d, spell.corruption());
     }
 
     private static void cost(ServerPlayer p, ChaosData d, int corruption) {
@@ -205,7 +321,7 @@ public class Grimoire {
 
     private static void creatures(ServerPlayer p, ChaosData d) {
         LivingEntity victim = target(p);
-        if (victim == null || !Powers.spend(p, d, COST[2])) return;
+        if (victim == null || !Powers.spend(p, d, Spells.ALL.get(Spells.CRIATURAS).cost())) return;
         ServerLevel level = p.serverLevel();
         for (int i = 0; i < 3; i++) {
             AbyssSpawn beast = CaosMod.ABYSS.get().create(level);
@@ -226,45 +342,10 @@ public class Grimoire {
         cost(p, d, 8);
     }
 
-    private static void reflection(ServerPlayer p, ChaosData d) {
-        ServerLevel level = p.serverLevel();
-        Vec3 from = p.getEyePosition();
-        BlockHitResult look = level.clip(new ClipContext(from, from.add(p.getLookAngle().scale(32)),
-                ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, p));
-        EntityHitResult entity = Powers.aimEntity(p);
-        Vec3 near = entity != null ? entity.getEntity().position() : look.getLocation();
-        BlockPos center = BlockPos.containing(near), best = null;
-        for (BlockPos pos : BlockPos.betweenClosed(center.offset(-8, -4, -8), center.offset(8, 4, 8))) {
-            var state = level.getBlockState(pos);
-            boolean mirror = state.getFluidState().is(net.minecraft.tags.FluidTags.WATER)
-                    || state.getSoundType() == net.minecraft.world.level.block.SoundType.GLASS;
-            if (mirror && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()
-                    && level.getBlockState(pos.above(2)).getCollisionShape(level, pos.above(2)).isEmpty()
-                    && (best == null || pos.distSqr(center) < best.distSqr(center))) {
-                best = pos.immutable();
-            }
-        }
-        if (best == null) {
-            p.displayClientMessage(Component.translatable("caosmod.sem_reflexo"), true);
-            return;
-        }
-        if (!Powers.spend(p, d, COST[4])) return;
-        fx(p, 4, p, p.position());
-        float yaw = (float) Math.toDegrees(Math.atan2(-(near.x - best.getX() - 0.5), near.z - best.getZ() - 0.5));
-        p.teleportTo(level, best.getX() + 0.5, best.getY() + 1.05, best.getZ() + 0.5, yaw, 0F);
-        p.fallDistance = 0;
-        Vec3 out = new Vec3(best.getX() + 0.5, best.getY() + 1, best.getZ() + 0.5);
-        fx(p, 4, p, out);
-        level.sendParticles(ParticleTypes.SPLASH, out.x, out.y, out.z, 60, 0.6, 0.2, 0.6, 0.1);
-        sound(level, out, SoundEvents.GLASS_BREAK, 1.2F, 0.6F);
-        pose(p, FxState.RITUAL, 20);
-        Progression.addXp(p, 5);
-    }
-
     private static final int MIST_TIME = 600;
 
     private static void mist(ServerPlayer p, ChaosData d) {
-        if (!Powers.spend(p, d, COST[9])) return;
+        if (!Powers.spend(p, d, Spells.ALL.get(Spells.NEVOA).cost())) return;
         ServerLevel level = p.serverLevel();
         Vec3 dir = p.getLookAngle().multiply(1, 0, 1).normalize();
         Vec3 origin = p.position().add(dir.scale(8));
@@ -274,7 +355,7 @@ public class Grimoire {
         for (ServerPlayer other : level.players()) {
             if (other.position().distanceTo(origin) < 160) PacketDistributor.sendToPlayer(other, packet);
         }
-        fx(p, 9, p, origin);
+        fx(p, Spells.NEVOA, p, origin);
         sound(level, origin, SoundEvents.PHANTOM_AMBIENT, 3F, 0.5F);
         pose(p, FxState.RITUAL, 40);
         cost(p, d, 6);
@@ -289,7 +370,7 @@ public class Grimoire {
             p.displayClientMessage(Component.translatable("caosmod.sem_darkhold"), true);
             return;
         }
-        if (!Powers.spend(p, d, COST[11])) return;
+        if (!Powers.spend(p, d, Spells.ALL.get(Spells.RUINA).cost())) return;
         ServerLevel level = p.serverLevel();
         for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(12),
                 e -> e != p && e.isAlive() && !Powers.protectedPlayer(p, e))) {
@@ -298,13 +379,16 @@ public class Grimoire {
             victim.setDeltaMovement(push);
             victim.hurtMarked = true;
         }
-        fx(p, 11, p, p.position());
+        fx(p, Spells.RUINA, p, p.position());
         sound(level, p.position(), SoundEvents.WITHER_DEATH, 2F, 0.7F);
         pose(p, FxState.RITUAL, 60);
 
         CompoundTag tag = saved(p);
         tag.putBoolean("caosDarkhold", false);
-        tag.putInt("caosFeiticos", tag.getInt("caosFeiticos") & ~FORBIDDEN);
+        CompoundTag list = known(p);
+        Spells.ALL.stream().filter(spell -> spell.category() == 9 || spell.id().equals("criaturas"))
+                .forEach(spell -> list.remove(spell.id()));
+        tag.put("caosSabidos", list);
         store(p, tag);
         var inventory = p.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
@@ -323,7 +407,7 @@ public class Grimoire {
         }
         ServerLevel level = p.serverLevel();
         AstralForm form = CaosMod.ASTRAL.get().create(level);
-        if (form == null || !Powers.spend(p, d, COST[0])) return;
+        if (form == null || !Powers.spend(p, d, Spells.ALL.get(Spells.ASTRAL).cost())) return;
         Powers.forget(p);
         Astral a = new Astral();
         a.study = study;
@@ -408,11 +492,10 @@ public class Grimoire {
             sound(a.level, p.position().add(6, 0, -5), SoundEvents.VILLAGER_AMBIENT, 0.5F, 1.9F);
         }
         if (age > 0 && age % STUDY_TIME == 0) {
-            CompoundTag tag = saved(p);
-            int mask = tag.getInt("caosFeiticos");
+            CompoundTag list = known(p);
             List<Integer> missing = new ArrayList<>();
-            for (int i = 0; i < NAMES.length; i++) {
-                if (((mask | REMOVED) & (1 << i)) == 0) missing.add(i);
+            for (int i = 0; i < Spells.ALL.size(); i++) {
+                if (!list.getBoolean(Spells.ALL.get(i).id())) missing.add(i);
             }
             if (missing.isEmpty()) {
                 p.sendSystemMessage(Component.translatable("caosmod.tudo_estudado"));
@@ -420,12 +503,11 @@ public class Grimoire {
                 return;
             }
             int spell = missing.get(p.getRandom().nextInt(missing.size()));
-            tag.putInt("caosFeiticos", mask | (1 << spell));
-            store(p, tag);
+            learn(p, spell);
             p.sendSystemMessage(Component.translatable("caosmod.aprendeu",
-                    Component.translatable("caosmod.feitico." + NAMES[spell])));
+                    Component.literal(Spells.ALL.get(spell).name())));
             sound(a.level, p.position(), SoundEvents.ENCHANTMENT_TABLE_USE, 1F, 0.7F);
-            fx(p, 10, p, p.position());
+            fx(p, Spells.ASTRAL, p, p.position());
             Dark.corrupt(p, d, 4);
         }
     }
@@ -437,6 +519,7 @@ public class Grimoire {
         int[] pose = POSE.get(p.getUUID());
         if (pose != null && --pose[1] <= 0) POSE.remove(p.getUUID());
         astralTick(p, d, time);
+        if (time % 10 == 0 && d.power == 14) showBook(p);
     }
 
     static void serverTick() {

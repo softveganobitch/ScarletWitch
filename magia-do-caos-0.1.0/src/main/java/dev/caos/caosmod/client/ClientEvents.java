@@ -131,6 +131,14 @@ public class ClientEvents {
         /** Rolar o mouse aproxima ou afasta o que esta preso. */
         @SubscribeEvent
         static void scroll(InputEvent.MouseScrollingEvent e) {
+            var me = Minecraft.getInstance().player;
+            // com o Darkhold aberto, shift + roda troca entre os favoritos
+            if (!holding() && me != null && me.isShiftKeyDown() && e.getScrollDeltaY() != 0
+                    && dev.caos.caosmod.FxState.BOOKS.containsKey(me.getId())) {
+                PacketDistributor.sendToServer(new Net.Action(e.getScrollDeltaY() > 0 ? 3001 : 3000));
+                e.setCanceled(true);
+                return;
+            }
             if (!holding() || e.getScrollDeltaY() == 0) return;
             PacketDistributor.sendToServer(new Net.Action(e.getScrollDeltaY() > 0 ? Net.FAR : Net.NEAR));
             e.setCanceled(true);
@@ -164,9 +172,10 @@ public class ClientEvents {
             while (BOOK.consumeClick()) {
                 if (mc.screen == null) PacketDistributor.sendToServer(new Net.Action(Net.GRIMOIRE));
             }
-            if (dev.caos.caosmod.FxState.openGrimoire >= 0) {
-                GrimoireScreen.open(dev.caos.caosmod.FxState.openGrimoire);
-                dev.caos.caosmod.FxState.openGrimoire = -1;
+            if (dev.caos.caosmod.FxState.openBook != null) {
+                var data = dev.caos.caosmod.FxState.openBook;
+                dev.caos.caosmod.FxState.openBook = null;
+                GrimoireScreen.open(data);
             }
             if (dev.caos.caosmod.FxState.openAstral) {
                 dev.caos.caosmod.FxState.openAstral = false;
