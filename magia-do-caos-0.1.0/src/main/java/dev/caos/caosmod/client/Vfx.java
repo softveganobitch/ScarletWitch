@@ -198,6 +198,92 @@ public class Vfx {
                 0.2 + beat * 0.7, 0.24 + beat * 0.72, 28, 0, (int) (150 * (1 - beat)));
     }
 
+    // ---------- barreira do caos (escudo) ----------
+    private static final double BARRIER = 3.2;
+
+    /** Ponto na cupula em volta do jogador; height vai de 0 (chao) a 1 (topo). */
+    private static Vec3 dome(Vec3 center, double angle, double height, double radius) {
+        double lift = height * Math.PI / 2;
+        return center.add(Math.cos(angle) * Math.cos(lift) * radius, Math.sin(lift) * radius,
+                Math.sin(angle) * Math.cos(lift) * radius);
+    }
+
+    private static boolean seenFromInside(Player p) {
+        Minecraft mc = Minecraft.getInstance();
+        return p == mc.player && mc.options.getCameraType().isFirstPerson();
+    }
+
+    /** Muralha de energia turbulenta: chamas compridas correndo e subindo pela cupula, com fagulhas. */
+    private static void barrier(Player p, FxState.Caster c, double time, float pt) {
+        Vec3 center = p.getPosition(pt);
+        double strength = (seenFromInside(p) ? 0.45 : 1) * (c.shieldHit > 0 ? 1.4 : 1);
+        double shake = c.shieldHit > 0 ? Math.sin(c.shieldHit * 2.0) * 0.18 : 0;
+        for (int w = 0; w < 46; w++) {
+            double seed = w * 0.6180339887 % 1.0, other = w * 0.7548776662 % 1.0;
+            double age = (time * (0.008 + other * 0.01) + seed) % 1.0; // nasce, corre e se apaga
+            double life = Math.sin(Math.PI * age);
+            if (life < 0.05) continue;
+            double direction = w % 2 == 0 ? 1 : -1;
+            double start = w * 2.39996 + age * direction * 1.6;
+            double base = other * 0.62;
+            Vec3 last = null;
+            for (int i = 0; i <= 16; i++) {
+                double t = i / 16.0;
+                double angle = start + direction * t * (0.8 + seed * 0.7)
+                        + Math.sin(time * 0.11 + t * 9 + w) * 0.09;
+                double height = Math.max(0, Math.min(1, base + t * (0.18 + seed * 0.3)
+                        + age * 0.12 + Math.sin(time * 0.17 + t * 13 + w * 2) * 0.045));
+                double radius = BARRIER + shake + Math.sin(time * 0.13 + t * 11 + w * 3) * 0.22;
+                Vec3 at = dome(center, angle, height, radius);
+                if (last != null) {
+                    double body = Math.sin(Math.PI * t) * life;
+                    ribbon(last, at, 0.17 * body, 130, 5, 5, alpha(55 * life * strength));
+                    ribbon(last, at, 0.055 * body, 225, 30, 15, alpha(150 * life * strength));
+                    ribbon(last, at, 0.015 * body, 255, 140, 90, alpha(230 * life * strength));
+                }
+                last = at;
+            }
+        }
+        for (int i = 0; i < 40; i++) { // fagulhas
+            double seed = i * 0.6180339887 % 1.0;
+            double rise = (time * 0.012 + seed * 3) % 1.0;
+            Vec3 at = dome(center, i * 2.39996 + time * 0.02 * (i % 2 == 0 ? 1 : -1), rise * 0.8,
+                    BARRIER + Math.sin(time * 0.1 + i) * 0.3);
+            sphere(at, 0.028 * (1 - rise), 255, 110, 50, alpha(230 * strength));
+        }
+        // arrasto no chao, marcando a borda
+        for (int i = 0; i < 24; i++) {
+            double a = i * Math.PI / 12 + time * 0.025;
+            flame(dome(center, a, 0.01, BARRIER), dome(center, a + 0.45, 0.06, BARRIER + 0.25),
+                    0.07, 0.16, time * 0.3 + i, alpha(150 * strength));
+        }
+    }
+
+    /** Veu vermelho-escuro e manchado, que da o ar pesado da barreira. */
+    private static void barrierHaze(Player p, FxState.Caster c, double time, float pt) {
+        Vec3 center = p.getPosition(pt);
+        double strength = (seenFromInside(p) ? 0.35 : 1) * (c.shieldHit > 0 ? 1.6 : 1);
+        int rows = 7, columns = 32;
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < columns; col++) {
+                double a = col * Math.PI * 2 / columns, b = (col + 1) * Math.PI * 2 / columns;
+                double low = (double) row / rows, high = (row + 1.0) / rows;
+                quad(dome(center, a, low, BARRIER), dome(center, b, low, BARRIER),
+                        dome(center, b, high, BARRIER), dome(center, a, high, BARRIER),
+                        120, 8, 6, alpha(haze(a + b, low + high, time) * strength * (1 - low * 0.6)));
+            }
+        }
+    }
+
+    private static double haze(double angle, double height, double time) {
+        double n = Math.sin(angle * 2.5 + time * 0.05 + height * 4) * Math.sin(angle * 1.5 - time * 0.035 - height * 7);
+        return 12 + 38 * Math.max(0, n);
+    }
+
+    private static int alpha(double value) {
+        return (int) Math.max(0, Math.min(255, value));
+    }
+
     // ---------- formas basicas ----------
     static void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int red, int green, int blue, int alpha) {
         Vec3[] order = {a, b, c, d, d, c, b, a}; // os dois lados
@@ -685,23 +771,15 @@ public class Vfx {
             handFire(p, c, time, pt);
             if (c.pose != FxState.NONE && !c.flying && !p.onGround()) footEnergy(p, time, pt);
             if (c.pose == FxState.BEAM) beam(p, c, time, pt);
-            if (c.pose == FxState.SHIELD) {
-                Vec3 look = p.getViewVector(pt);
-                Vec3 u = sideOf(look), v = u.cross(look);
-                Vec3 center = p.getEyePosition(pt).add(look.scale(1.25)).add(0, -0.35, 0);
-                double pulse = c.shieldHit > 0 ? Math.sin(c.shieldHit * 1.3) * 0.12 : Math.sin(time * 0.2) * 0.02;
-                int flash = c.shieldHit > 0 ? 60 : 0;
-                ring(center, u, v, 0, 1.05 + pulse, 24, 0, 25 + flash);
-                ring(center, u, v, 1.0 + pulse, 1.08 + pulse, 24, 0, 150 + flash);
-                ring(center, u, v, 0.66 + pulse, 0.69 + pulse, 6, time * 0.04, 110 + flash);
-                for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4 + time * 0.05;
-                    Vec3 rim = center.add(u.scale(Math.cos(a) * 1.05)).add(v.scale(Math.sin(a) * 1.05));
-                    flame(rim, center, 0.05, 0.2, time * 0.4 + i, 90);
-                }
-            }
+            if (c.pose == FxState.SHIELD) barrier(p, c, time, pt);
         });
         buffers.endBatch(RenderType.lightning());
+        // nevoa vermelha por ultimo, para nao esconder as chamas do outro lado
+        vc = buffers.getBuffer(RenderType.debugQuads());
+        FxState.CASTERS.forEach((id, c) -> {
+            if (c.pose == FxState.SHIELD && mc.level.getEntity(id) instanceof Player p) barrierHaze(p, c, time, pt);
+        });
+        buffers.endBatch(RenderType.debugQuads());
         pose.popPose();
     }
 

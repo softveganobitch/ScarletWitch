@@ -74,9 +74,6 @@ public class ServerEvents {
         if (!(e.getEntity() instanceof ServerPlayer p) || !Powers.isShielding(p)) return;
         Vec3 origin = e.getSource().getSourcePosition();
         if (origin == null) return;
-        Vec3 dir = origin.subtract(p.position()).multiply(1, 0, 1).normalize();
-        Vec3 look = p.getLookAngle().multiply(1, 0, 1).normalize();
-        if (dir.dot(look) < 0.3) return; // so protege pela frente
         ChaosData d = p.getData(CaosMod.DATA);
         d.energy = Math.max(0, d.energy - Math.round(e.getAmount() * 2));
         e.setCanceled(true);
