@@ -57,6 +57,10 @@ public class Powers {
             return;
         }
         if (d.level < 1 || p.isSpectator() || !p.isAlive()) return;
+        if (action >= 500) {
+            Morph.pick(p, d, action - 500);
+            return;
+        }
         if (action >= 300 || action == Net.GRIMOIRE) {
             Grimoire.action(p, d, action);
             return;
@@ -81,8 +85,6 @@ public class Powers {
             Net.sync(p);
         } else if (action == Net.PRESS && Reality.blockedByRunes(p)) {
             p.displayClientMessage(Component.translatable("caosmod.bloqueado"), true);
-        } else if (action == Net.PRESS && Grimoire.silenced(p)) {
-            p.displayClientMessage(Component.translatable("caosmod.silenciado"), true);
         } else if (d.power == 14 && d.level >= 5) {
             if (action == Net.PRESS) Grimoire.cast(p, d);
         } else if (d.power == 13 && d.level >= 2) {
@@ -334,7 +336,7 @@ public class Powers {
         Entity held = HELD.get(id);
         int pose = BIRTH.getOrDefault(id, 0L) > time ? FxState.BIRTH
                 : Grimoire.pose(p) != FxState.NONE ? Grimoire.pose(p)
-                : Dark.isWalking(p) ? FxState.DREAM
+
                 : CHARGING.containsKey(id) ? FxState.CHARGE
                 : BEAMING.contains(id) ? FxState.BEAM
                 : SHIELD.contains(id) ? FxState.SHIELD

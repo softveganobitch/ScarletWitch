@@ -55,6 +55,7 @@ public class AstralForm extends Entity {
         Entity attacker = source.getEntity();
         if (attacker instanceof ServerPlayer p && p.getUUID().equals(owner())) return false;
         Grimoire.disturbed(owner());
+        Dark.disturbed(owner());
         return true;
     }
 

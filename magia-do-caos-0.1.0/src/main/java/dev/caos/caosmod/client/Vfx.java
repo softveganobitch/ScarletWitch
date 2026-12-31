@@ -63,11 +63,21 @@ public class Vfx {
             FxState.birthAt = null;
             FxState.SPELLS.clear();
             TRAILS.clear();
+            OrchardFx.clear();
+            MistFx.clear();
+            FxState.WORLD.clear();
             return;
         }
         if (mc.isPaused()) return;
         SpellFx.tick();
         trailTick(mc);
+        for (var w = FxState.WORLD.poll(); w != null; w = FxState.WORLD.poll()) {
+            if (w.kind == 22) OrchardFx.start(w.owner, net.minecraft.core.BlockPos.containing(w.x, w.y, w.z));
+            else if (w.kind == 23) OrchardFx.wither(w.owner);
+            else if (w.kind == 25) MistFx.start(new Vec3(w.x, w.y, w.z), new Vec3(w.dx, 0, w.dz));
+        }
+        OrchardFx.tick();
+        MistFx.tick();
         FxState.CROWNS.forEach((id, ttl) -> {
             if (ttl <= 1) FxState.CROWNS.remove(id);
             else FxState.CROWNS.put(id, ttl - 1);
@@ -289,6 +299,39 @@ public class Vfx {
         Vec3[] order = {a, b, c, d, d, c, b, a}; // os dois lados
         for (Vec3 v : order) {
             vc.addVertex(m, (float) v.x, (float) v.y, (float) v.z).setColor(red, green, blue, alpha);
+        }
+    }
+
+    static void softVertex(Vec3 v, int red, int green, int blue, int alpha) {
+        vc.addVertex(m, (float) v.x, (float) v.y, (float) v.z).setColor(red, green, blue, alpha);
+    }
+
+    /** Redemoinho da metamorfose: fios subindo dos pes a cabeca e um clarao na troca. */
+    private static void morphSwirl(Player p, double age, double time, float pt) {
+        Vec3 base = p.getPosition(pt);
+        double rise = Math.min(1, age / 14), fade = Math.min(1, Math.max(0, (24 - age) / 8));
+        for (int strand = 0; strand < 7; strand++) {
+            Vec3 last = null;
+            for (int i = 0; i <= 20; i++) {
+                double t = i / 20.0, a = strand * Math.PI * 2 / 7 + time * 0.35 + t * 7;
+                double radius = 0.75 - 0.25 * Math.sin(t * Math.PI);
+                Vec3 at = base.add(Math.cos(a) * radius, t * 2.4 * rise, Math.sin(a) * radius);
+                if (last != null) {
+                    ribbon(last, at, 0.06 * Math.sin(Math.PI * t), 230, 15, 45, alpha(220 * fade));
+                    ribbon(last, at, 0.015, 255, 170, 190, alpha(230 * fade));
+                }
+                last = at;
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            ring(base.add(0, Math.max(0, 2.2 * rise - i * 0.25), 0), new Vec3(1, 0, 0), new Vec3(0, 0, 1),
+                    0.55, 0.68, 24, 0, alpha(160 * fade * (1 - i * 0.22)));
+        }
+        double burst = 1 - Math.abs(age - 10) / 5;
+        if (burst > 0) {
+            for (int i = 0; i < 4; i++) {
+                sphere(base.add(0, 0.3 + i * 0.5, 0), 0.55 * burst, 240, 30, 60, alpha(110 * burst));
+            }
         }
     }
 
@@ -743,6 +786,10 @@ public class Vfx {
         runes(time);
         crowns(mc, time, pt);
         trails(mc, time, pt);
+        MistFx.flashes(mc, time, pt);
+        FxState.CHANGES.forEach((id, change) -> {
+            if (mc.level.getEntity(id) instanceof Player p) morphSwirl(p, change.age + pt, time, pt);
+        });
         FxState.ORBS.forEach((id, o) -> {
             Vec3 at = new Vec3(o.x + o.vx * pt, o.y + o.vy * pt, o.z + o.vz * pt);
             Vec3 back = new Vec3(o.vx, o.vy, o.vz).normalize().scale(-1);
@@ -779,6 +826,7 @@ public class Vfx {
         FxState.CASTERS.forEach((id, c) -> {
             if (c.pose == FxState.SHIELD && mc.level.getEntity(id) instanceof Player p) barrierHaze(p, c, time, pt);
         });
+        MistFx.body(mc, e.getCamera(), time, pt);
         buffers.endBatch(RenderType.debugQuads());
         pose.popPose();
     }

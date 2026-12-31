@@ -56,5 +56,32 @@ public class FxState {
     public static final Map<Integer, Caster> CASTERS = new ConcurrentHashMap<>();
     public static final Map<Integer, Orb> ORBS = new ConcurrentHashMap<>();
     public static final Map<Integer, Impact> IMPACTS = new ConcurrentHashMap<>();
-    public static final Map<Integer, Integer> FORMS = new ConcurrentHashMap<>();
+
+    /** Aparencia assumida (tag vazia = normal) e a troca em andamento. */
+    public static class Change {
+        public net.minecraft.nbt.CompoundTag look;
+        public int age;
+    }
+
+    public static final Map<Integer, net.minecraft.nbt.CompoundTag> SHAPES = new ConcurrentHashMap<>();
+    public static final Map<Integer, Change> CHANGES = new ConcurrentHashMap<>();
+    public static volatile net.minecraft.nbt.CompoundTag recentForms;
+
+    public static void shape(int entity, net.minecraft.nbt.CompoundTag look) {
+        Change pending = CHANGES.get(entity);
+        var current = pending != null && pending.age < 10 ? pending.look
+                : SHAPES.getOrDefault(entity, new net.minecraft.nbt.CompoundTag());
+        if (current.equals(look)) return;
+        Change change = new Change();
+        change.look = look;
+        CHANGES.put(entity, change);
+    }
+
+    /** Pomar e nevoa: avisos do servidor para o cliente montar. */
+    public static class World {
+        public int kind, owner;
+        public double x, y, z, dx, dz;
+    }
+
+    public static final java.util.Queue<World> WORLD = new java.util.concurrent.ConcurrentLinkedQueue<>();
 }

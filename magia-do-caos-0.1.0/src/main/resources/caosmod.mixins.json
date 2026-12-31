@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.caos.caosmod.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["HumanoidModelMixin", "LivingEntityRendererMixin", "ModelPartAccessor", "PlayerRendererMixin"],
+  "client": ["AbstractClientPlayerMixin", "HumanoidModelMixin", "LivingEntityRendererMixin", "ModelPartAccessor", "PlayerRendererMixin"],
   "injectors": {"defaultRequire": 1}
 }

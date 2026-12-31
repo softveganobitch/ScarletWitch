@@ -22,6 +22,7 @@ public class GrimoireScreen {
         List<Radial.Entry> entries = new ArrayList<>();
         for (int i = 0; i < Grimoire.NAMES.length; i++) {
             int spell = i;
+            if ((Grimoire.REMOVED & (1 << i)) != 0) continue;
             boolean known = (mask & (1 << i)) != 0;
             Component label = known ? Component.translatable("caosmod.feitico." + Grimoire.NAMES[i])
                     : Component.translatable("caosmod.feitico_oculto");

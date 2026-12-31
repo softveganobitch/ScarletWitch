@@ -63,30 +63,7 @@ public class Net {
         public Type<HexInfo> type() { return TYPE; }
     }
 
-    public record Dream(int entity) implements CustomPacketPayload {
-        public static final Type<Dream> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "dream"));
-        public static final StreamCodec<ByteBuf, Dream> CODEC =
-                ByteBufCodecs.VAR_INT.map(Dream::new, Dream::entity);
 
-        @Override
-        public Type<Dream> type() { return TYPE; }
-    }
-
-    public record DreamInput(float forward, float strafe, boolean jump, boolean attack)
-            implements CustomPacketPayload {
-        public static final Type<DreamInput> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "dream_input"));
-        public static final StreamCodec<ByteBuf, DreamInput> CODEC = StreamCodec.composite(
-                ByteBufCodecs.FLOAT, DreamInput::forward,
-                ByteBufCodecs.FLOAT, DreamInput::strafe,
-                ByteBufCodecs.BOOL, DreamInput::jump,
-                ByteBufCodecs.BOOL, DreamInput::attack,
-                DreamInput::new);
-
-        @Override
-        public Type<DreamInput> type() { return TYPE; }
-    }
 
     public record Visual(int entity, int pose, int target, int corruption) implements CustomPacketPayload {
         public static final Type<Visual> TYPE =
@@ -118,16 +95,25 @@ public class Net {
         public Type<Fx> type() { return TYPE; }
     }
 
-    public record Form(int entity, int form) implements CustomPacketPayload {
+    public record Form(int entity, net.minecraft.nbt.CompoundTag look) implements CustomPacketPayload {
         public static final Type<Form> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "form"));
         public static final StreamCodec<ByteBuf, Form> CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, Form::entity,
-                ByteBufCodecs.VAR_INT, Form::form,
+                ByteBufCodecs.TRUSTED_COMPOUND_TAG, Form::look,
                 Form::new);
 
         @Override
         public Type<Form> type() { return TYPE; }
+    }
+
+    public record Recent(net.minecraft.nbt.CompoundTag list) implements CustomPacketPayload {
+        public static final Type<Recent> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath(CaosMod.ID, "recent"));
+        public static final StreamCodec<ByteBuf, Recent> CODEC = ByteBufCodecs.TRUSTED_COMPOUND_TAG.map(Recent::new, Recent::list);
+
+        @Override
+        public Type<Recent> type() { return TYPE; }
     }
 
     public record Runes(java.util.List<java.util.List<Vector3f>> groups) implements CustomPacketPayload {
@@ -139,8 +125,6 @@ public class Net {
         @Override
         public Type<Runes> type() { return TYPE; }
     }
-
-    public static volatile int dream = -1;
 
     public static volatile HexInfo hex = new HexInfo(false, 0, 0, 0, -1, 0, "");
 
@@ -160,7 +144,8 @@ public class Net {
             c.ttl = 20;
         });
         registrar.playToClient(Runes.TYPE, Runes.CODEC, (msg, ctx) -> FxState.runes = msg.groups());
-        registrar.playToClient(Form.TYPE, Form.CODEC, (msg, ctx) -> FxState.FORMS.put(msg.entity(), msg.form()));
+        registrar.playToClient(Form.TYPE, Form.CODEC, (msg, ctx) -> FxState.shape(msg.entity(), msg.look()));
+        registrar.playToClient(Recent.TYPE, Recent.CODEC, (msg, ctx) -> FxState.recentForms = msg.list());
         registrar.playToClient(Fx.TYPE, Fx.CODEC, (msg, ctx) -> {
             Vector3f a = msg.from(), b = msg.to();
             if (msg.kind() == 0) { // esfera lancada
@@ -201,6 +186,13 @@ public class Net {
                 FxState.openGrimoire = (int) msg.power();
             } else if (msg.kind() == 21) { // escolher o modo astral
                 FxState.openAstral = true;
+            } else if (msg.kind() >= 22 && msg.kind() <= 25) { // pomar (22, 23) e nevoa (25)
+                var w = new FxState.World();
+                w.kind = msg.kind();
+                w.owner = msg.entity();
+                w.x = a.x; w.y = a.y; w.z = a.z;
+                w.dx = b.x; w.dz = b.z;
+                FxState.WORLD.add(w);
             } else if (msg.kind() >= 7) { // 7 po, 8 despedacar, 9 implodir, 10 soltar
                 var broken = new FxState.Break();
                 broken.type = msg.kind() - 7;
@@ -224,10 +216,6 @@ public class Net {
                 var c = FxState.CASTERS.get(msg.entity());
                 if (c != null) c.shieldHit = 10;
             }
-        });
-        registrar.playToClient(Dream.TYPE, Dream.CODEC, (msg, ctx) -> dream = msg.entity());
-        registrar.playToServer(DreamInput.TYPE, DreamInput.CODEC, (msg, ctx) -> {
-            if (ctx.player() instanceof ServerPlayer player) Dark.input(player, msg);
         });
         registrar.playToClient(Sync.TYPE, Sync.CODEC, (msg, ctx) -> client = msg);
         registrar.playToClient(HexInfo.TYPE, HexInfo.CODEC, (msg, ctx) -> hex = msg);

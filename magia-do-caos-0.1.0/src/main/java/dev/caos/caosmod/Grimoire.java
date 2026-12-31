@@ -38,7 +38,9 @@ public class Grimoire {
     private static final int[] COST = {30, 0, 70, 60, 40, 50, 90, 60, 70, 80, 0, 150};
     /** Feiticos perdidos quando o livro e destruido. */
     private static final int FORBIDDEN = (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 11);
-    private static final int ALL = (1 << NAMES.length) - 1;
+    /** Feiticos retirados do livro (silencio, desfiar, esmagar, invasao, runas); o numero deles fica reservado. */
+    public static final int REMOVED = (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 10);
+    private static final int ALL = ((1 << NAMES.length) - 1) & ~REMOVED;
     private static final int STARTING = 1 | (1 << 1); // projecao astral e dreamwalking
     private static final int STUDY_TIME = 900;
 
@@ -52,19 +54,10 @@ public class Grimoire {
         long start;
     }
 
-    private record Channel(int spell, LivingEntity target, long start) {}
-    private static class Frozen {
-        Mob mob;
-        boolean hadNoAi;
-        long end;
-    }
-    private record Mist(ServerLevel level, Vec3 at, UUID owner, long end) {}
+    private record Mist(ServerLevel level, Vec3 origin, Vec3 dir, UUID owner, long start) {}
 
     private static final Map<UUID, Astral> ASTRAL = new HashMap<>();
-    private static final Map<UUID, Channel> CHANNEL = new HashMap<>();
-    private static final Map<UUID, Long> SILENCED = new HashMap<>();
     private static final Map<UUID, int[]> POSE = new HashMap<>(); // pose, ticks restantes
-    private static final List<Frozen> FROZEN = new ArrayList<>();
     private static final List<Mist> MISTS = new ArrayList<>();
     private static final List<AbyssSpawn> HUNTERS = new ArrayList<>();
 
@@ -75,14 +68,6 @@ public class Grimoire {
 
     private static void store(ServerPlayer p, CompoundTag tag) {
         p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
-    }
-
-    static boolean silenced(ServerPlayer p) {
-        return SILENCED.getOrDefault(p.getUUID(), 0L) > p.level().getGameTime();
-    }
-
-    static boolean silenced(Entity e) {
-        return SILENCED.getOrDefault(e.getUUID(), 0L) > e.level().getGameTime();
     }
 
     static int pose(ServerPlayer p) {
@@ -152,10 +137,10 @@ public class Grimoire {
         if (action == Net.GRIMOIRE) {
             open(p);
         } else if (action >= 400) {
-            if (d.level >= 5 && !ASTRAL.containsKey(p.getUUID()) && !silenced(p)) astral(p, d, action == 401);
+            if (d.level >= 5 && !ASTRAL.containsKey(p.getUUID())) astral(p, d, action == 401);
         } else {
             int spell = action - 300;
-            if (spell < 0 || spell >= NAMES.length || d.level < 5
+            if (spell < 0 || spell >= NAMES.length || (REMOVED & (1 << spell)) != 0 || d.level < 5
                     || (saved(p).getInt("caosFeiticos") & (1 << spell)) == 0) return;
             CompoundTag tag = saved(p);
             tag.putInt("caosFeitico", spell);
@@ -180,7 +165,7 @@ public class Grimoire {
         }
         CompoundTag tag = saved(p);
         int spell = tag.getInt("caosFeitico");
-        if ((tag.getInt("caosFeiticos") & (1 << spell)) == 0) {
+        if ((tag.getInt("caosFeiticos") & (1 << spell) & ~REMOVED) == 0) {
             open(p);
             return;
         }
@@ -196,29 +181,9 @@ public class Grimoire {
         switch (spell) {
             case 1 -> Dark.use(p, d);
             case 2 -> creatures(p, d);
-            case 3 -> orchard(p, d);
+            case 3 -> Orchard.cast(p, d, COST[3]);
             case 4 -> reflection(p, d);
-            case 5 -> silence(p, d);
-            case 6, 7 -> channel(p, d, spell);
-            case 8 -> invasion(p, d);
-            case 9 -> {
-                if (!Powers.spend(p, d, COST[9])) return;
-                Vec3 at = p.pick(24, 1F, false).getLocation();
-                MISTS.add(new Mist(level, at, p.getUUID(), level.getGameTime() + 300));
-                fx(p, 9, p, at);
-                sound(level, at, SoundEvents.PHANTOM_AMBIENT, 1.5F, 0.5F);
-                cost(p, d, 4);
-            }
-            case 10 -> {
-                if (p.isShiftKeyDown()) {
-                    Reality.clearRunes(p);
-                } else if (p.pick(48, 1F, false) instanceof BlockHitResult hit
-                        && hit.getType() == HitResult.Type.BLOCK && Powers.spend(p, d, 15)) {
-                    Reality.addRune(p, hit.getLocation());
-                    fx(p, 10, p, hit.getLocation());
-                    pose(p, FxState.RITUAL, 15);
-                }
-            }
+            case 9 -> mist(p, d);
             case 11 -> ruin(p, d);
             default -> {}
         }
@@ -261,45 +226,6 @@ public class Grimoire {
         cost(p, d, 8);
     }
 
-    private static void freeze(LivingEntity victim, int ticks) {
-        if (victim instanceof Mob mob) {
-            for (Frozen f : FROZEN) {
-                if (f.mob == mob) {
-                    f.end = Math.max(f.end, mob.level().getGameTime() + ticks);
-                    return;
-                }
-            }
-            Frozen f = new Frozen();
-            f.mob = mob;
-            f.hadNoAi = mob.isNoAi();
-            f.end = mob.level().getGameTime() + ticks;
-            mob.setTarget(null);
-            mob.setNoAi(true);
-            FROZEN.add(f);
-        } else {
-            victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 6, false, false));
-        }
-    }
-
-    private static void orchard(ServerPlayer p, ChaosData d) {
-        LivingEntity victim = target(p);
-        if (victim == null || Powers.boss(victim) || !Powers.spend(p, d, COST[3])) return;
-        ServerLevel level = p.serverLevel();
-        freeze(victim, 200);
-        for (int i = 0; i < 6; i++) { // arvores ilusorias em volta
-            double a = i * Math.PI / 3;
-            Vec3 at = victim.position().add(Math.cos(a) * 4, 0, Math.sin(a) * 4);
-            var packet = new Net.Fx(6, p.getId(), at.toVector3f(), new Vector3f(), 1F);
-            PacketDistributor.sendToPlayer(p, packet);
-            if (victim instanceof ServerPlayer other) PacketDistributor.sendToPlayer(other, packet);
-            else PacketDistributor.sendToPlayersTrackingEntity(victim, packet);
-        }
-        fx(p, 3, victim, victim.position());
-        sound(level, victim.position(), SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM, 2F, 0.8F);
-        pose(p, FxState.GRIP, 30);
-        cost(p, d, 5);
-    }
-
     private static void reflection(ServerPlayer p, ChaosData d) {
         ServerLevel level = p.serverLevel();
         Vec3 from = p.getEyePosition();
@@ -335,72 +261,23 @@ public class Grimoire {
         Progression.addXp(p, 5);
     }
 
-    private static void silence(ServerPlayer p, ChaosData d) {
-        LivingEntity victim = target(p);
-        if (victim == null || Powers.boss(victim) || !Powers.spend(p, d, COST[5])) return;
-        SILENCED.put(victim.getUUID(), p.level().getGameTime() + 300);
-        victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 300, 1));
-        if (victim instanceof ServerPlayer other) {
-            other.displayClientMessage(Component.translatable("caosmod.silenciado"), false);
-            Powers.forget(other);
+    private static final int MIST_TIME = 600;
+
+    private static void mist(ServerPlayer p, ChaosData d) {
+        if (!Powers.spend(p, d, COST[9])) return;
+        ServerLevel level = p.serverLevel();
+        Vec3 dir = p.getLookAngle().multiply(1, 0, 1).normalize();
+        Vec3 origin = p.position().add(dir.scale(8));
+        MISTS.removeIf(m -> m.owner().equals(p.getUUID()));
+        MISTS.add(new Mist(level, origin, dir, p.getUUID(), level.getGameTime()));
+        var packet = new Net.Fx(25, p.getId(), origin.toVector3f(), dir.toVector3f(), 0F);
+        for (ServerPlayer other : level.players()) {
+            if (other.position().distanceTo(origin) < 160) PacketDistributor.sendToPlayer(other, packet);
         }
-        fx(p, 5, victim, victim.position());
-        sound(p.serverLevel(), victim.position(), SoundEvents.ILLUSIONER_MIRROR_MOVE, 1.5F, 0.5F);
-        pose(p, FxState.GRIP, 25);
+        fx(p, 9, p, origin);
+        sound(level, origin, SoundEvents.PHANTOM_AMBIENT, 3F, 0.5F);
+        pose(p, FxState.RITUAL, 40);
         cost(p, d, 6);
-    }
-
-    private static void channel(ServerPlayer p, ChaosData d, int spell) {
-        if (CHANNEL.containsKey(p.getUUID())) return;
-        LivingEntity victim = target(p);
-        if (victim == null) return;
-        if (Powers.boss(victim)) {
-            p.displayClientMessage(Component.translatable("caosmod.forte_demais"), true);
-            return;
-        }
-        if (!Powers.spend(p, d, COST[spell])) return;
-        CHANNEL.put(p.getUUID(), new Channel(spell, victim, p.level().getGameTime()));
-        freeze(victim, spell == 6 ? 45 : 35);
-        fx(p, spell, victim, victim.position());
-        sound(p.serverLevel(), victim.position(), SoundEvents.EVOKER_CAST_SPELL, 1.5F, spell == 6 ? 0.6F : 0.4F);
-        pose(p, FxState.GRIP, spell == 6 ? 45 : 35);
-    }
-
-    private static void finishChannel(ServerPlayer p, ChaosData d, Channel c) {
-        LivingEntity victim = c.target();
-        ServerLevel level = p.serverLevel();
-        var source = level.damageSources().indirectMagic(p, p);
-        if (c.spell() == 6) {
-            victim.hurt(source, victim instanceof Player ? 14F : 1000F);
-            if (victim.isDeadOrDying()) Dust.start(victim);
-            sound(level, victim.position(), SoundEvents.WOOL_BREAK, 2F, 0.5F);
-            cost(p, d, 10);
-        } else {
-            if (p.isShiftKeyDown() && victim instanceof Mob mob) { // esmaga o que o alvo segura
-                mob.setItemSlot(EquipmentSlot.MAINHAND, net.minecraft.world.item.ItemStack.EMPTY);
-                sound(level, victim.position(), SoundEvents.ANVIL_LAND, 1F, 1.6F);
-            } else {
-                victim.hurt(source, victim instanceof Player ? 10F : 22F);
-                sound(level, victim.position(), SoundEvents.GENERIC_EXPLODE.value(), 0.8F, 1.7F);
-            }
-            cost(p, d, 6);
-        }
-    }
-
-    private static void invasion(ServerPlayer p, ChaosData d) {
-        LivingEntity victim = target(p);
-        if (victim == null || !Powers.spend(p, d, COST[8])) return;
-        ServerLevel level = p.serverLevel();
-        victim.hurt(level.damageSources().indirectMagic(p, p), 14F);
-        if (victim.isAlive()) {
-            victim.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 160));
-            victim.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 200));
-            if (!Powers.boss(victim)) freeze(victim, 80);
-        }
-        fx(p, 8, victim, victim.position());
-        sound(level, victim.position(), SoundEvents.WARDEN_HEARTBEAT, 2F, 1.2F);
-        pose(p, FxState.GRIP, 30);
-        cost(p, d, 8);
     }
 
     private static void ruin(ServerPlayer p, ChaosData d) {
@@ -535,7 +412,7 @@ public class Grimoire {
             int mask = tag.getInt("caosFeiticos");
             List<Integer> missing = new ArrayList<>();
             for (int i = 0; i < NAMES.length; i++) {
-                if ((mask & (1 << i)) == 0) missing.add(i);
+                if (((mask | REMOVED) & (1 << i)) == 0) missing.add(i);
             }
             if (missing.isEmpty()) {
                 p.sendSystemMessage(Component.translatable("caosmod.tudo_estudado"));
@@ -559,27 +436,10 @@ public class Grimoire {
         long time = p.level().getGameTime();
         int[] pose = POSE.get(p.getUUID());
         if (pose != null && --pose[1] <= 0) POSE.remove(p.getUUID());
-        Channel c = CHANNEL.get(p.getUUID());
-        if (c != null) {
-            LivingEntity victim = c.target();
-            if (!victim.isAlive() || victim.level() != p.level()) {
-                CHANNEL.remove(p.getUUID());
-            } else if (time - c.start() >= (c.spell() == 6 ? 40 : 30)) {
-                CHANNEL.remove(p.getUUID());
-                finishChannel(p, d, c);
-            } else if (time % 10 == 0) {
-                victim.hurt(p.damageSources().indirectMagic(p, p), 1F);
-            }
-        }
         astralTick(p, d, time);
     }
 
     static void serverTick() {
-        FROZEN.removeIf(f -> {
-            if (f.mob.isAlive() && f.mob.level().getGameTime() < f.end) return false;
-            f.mob.setNoAi(f.hadNoAi);
-            return true;
-        });
         HUNTERS.removeIf(b -> {
             if (b.isRemoved() || !b.isAlive()) return true;
             if (b.level().getGameTime() < b.until) return false;
@@ -587,12 +447,15 @@ public class Grimoire {
             return true;
         });
         MISTS.removeIf(mist -> {
-            long time = mist.level().getGameTime();
-            if (time >= mist.end()) return true;
-            if (time % 10 != 0) return false;
-            AABB area = new AABB(mist.at(), mist.at()).inflate(6, 3, 6);
+            long time = mist.level().getGameTime(), age = time - mist.start();
+            if (age >= MIST_TIME) return true;
+            if (age % 10 != 0) return false;
+            Vec3 center = mist.origin().add(mist.dir().scale(Math.min(age * 0.05, 20)));
+            double radius = 4 + 28 * Math.min(1, age / 100.0);
+            AABB area = new AABB(center, center).inflate(radius, 10, radius);
             List<Mob> mobs = mist.level().getEntitiesOfClass(Mob.class, area,
-                    m -> m.isAlive() && !(m instanceof AbyssSpawn) && !Powers.boss(m));
+                    m -> m.isAlive() && !(m instanceof AbyssSpawn) && !Powers.boss(m)
+                            && Math.hypot(m.getX() - center.x, m.getZ() - center.z) < radius);
             for (Mob mob : mobs) { // confusos: atacam uns aos outros
                 mob.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 0));
                 if (mobs.size() > 1) {
@@ -603,12 +466,12 @@ public class Grimoire {
                 }
             }
             for (ServerPlayer other : mist.level().players()) {
-                if (other.getUUID().equals(mist.owner()) || !area.contains(other.position())) continue;
-                if (other.isCreative() || other.isSpectator()) continue;
+                if (other.getUUID().equals(mist.owner()) || other.isCreative() || other.isSpectator()) continue;
+                if (Math.hypot(other.getX() - center.x, other.getZ() - center.z) > radius) continue;
                 other.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40));
                 other.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 0));
             }
-            if (time % 60 == 0) sound(mist.level(), mist.at(), SoundEvents.PHANTOM_AMBIENT, 0.8F, 0.5F);
+            if (age % 60 == 0) sound(mist.level(), center, SoundEvents.PHANTOM_AMBIENT, 2F, 0.5F);
             return false;
         });
     }

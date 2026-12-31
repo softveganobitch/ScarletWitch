@@ -12,7 +12,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -97,22 +96,29 @@ public class ClientEvents {
             return Radial.Entry.of(label, icon, () -> PacketDistributor.sendToServer(new Net.Action(20 + which)));
         }
 
-        private static boolean wasDown, dreaming, attack;
-        private static float forward, strafe;
-        private static boolean jump;
+        private static boolean wasDown;
 
-        /** Enquanto sonha, o teclado move a criatura e o corpo fica parado. */
-        @SubscribeEvent
-        static void movement(MovementInputUpdateEvent e) {
-            if (Net.dream < 0) return;
-            var in = e.getInput();
-            forward = in.forwardImpulse;
-            strafe = in.leftImpulse;
-            jump = in.jumping;
-            in.forwardImpulse = 0;
-            in.leftImpulse = 0;
-            in.jumping = false;
-            in.shiftKeyDown = false;
+        /** Roda das formas guardadas pela metamorfose. */
+        private static void forms(net.minecraft.nbt.ListTag list) {
+            java.util.List<Radial.Entry> entries = new java.util.ArrayList<>();
+            for (int i = 0; i < list.size(); i++) {
+                var form = list.getCompound(i);
+                int index = i;
+                var type = form.getString("tipo");
+                var label = type.isEmpty() ? Component.literal(form.getString("nome"))
+                        : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                                .get(net.minecraft.resources.ResourceLocation.parse(type)).getDescription();
+                var egg = type.isEmpty() ? null : net.minecraft.world.item.SpawnEggItem.byId(
+                        net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                                .get(net.minecraft.resources.ResourceLocation.parse(type)));
+                var icon = type.isEmpty() ? net.minecraft.world.item.Items.PLAYER_HEAD
+                        : egg != null ? egg : net.minecraft.world.item.Items.PHANTOM_MEMBRANE;
+                entries.add(new Radial.Entry(label, new net.minecraft.world.item.ItemStack(icon),
+                        () -> PacketDistributor.sendToServer(new Net.Action(500 + index))));
+            }
+            entries.add(Radial.Entry.of("Voltar ao normal", net.minecraft.world.item.Items.MILK_BUCKET,
+                    () -> PacketDistributor.sendToServer(new Net.Action(599))));
+            Minecraft.getInstance().setScreen(new Radial("Metamorfose", entries));
         }
 
         private static boolean holding() {
@@ -142,10 +148,6 @@ public class ClientEvents {
                 e.setSwingHand(false);
                 return;
             }
-            if (Net.dream < 0) return;
-            if (e.isAttack()) attack = true;
-            e.setCanceled(true);
-            e.setSwingHand(false);
         }
 
         @SubscribeEvent
@@ -155,28 +157,8 @@ public class ClientEvents {
                 latched = false;
                 wasDown = false;
                 Net.hex = new Net.HexInfo(false, 0, 0, 0, -1, 0, "");
-                Net.dream = -1;
-                dreaming = false;
                 Net.client = new Net.Sync(0, 0, 0, 0, 100, 0);
                 return;
-            }
-            var seen = Net.dream < 0 || mc.level == null ? null : mc.level.getEntity(Net.dream);
-            if (seen != null) {
-                if (mc.getCameraEntity() != seen) mc.setCameraEntity(seen);
-                seen.setYRot(mc.player.getYRot());
-                seen.setXRot(mc.player.getXRot());
-                seen.setYHeadRot(mc.player.getYRot());
-                // o corpo fica parado (o jogo mantinha o ultimo movimento)
-                mc.player.xxa = 0;
-                mc.player.zza = 0;
-                mc.player.setJumping(false);
-                mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, 0);
-                PacketDistributor.sendToServer(new Net.DreamInput(forward, strafe, jump, attack));
-                attack = false;
-                dreaming = true;
-            } else if (dreaming) {
-                mc.setCameraEntity(mc.player);
-                dreaming = false;
             }
             while (TIARA.consumeClick()) PacketDistributor.sendToServer(new Net.Action(Net.TIARA));
             while (BOOK.consumeClick()) {
@@ -189,6 +171,11 @@ public class ClientEvents {
             if (dev.caos.caosmod.FxState.openAstral) {
                 dev.caos.caosmod.FxState.openAstral = false;
                 GrimoireScreen.astral();
+            }
+            if (dev.caos.caosmod.FxState.recentForms != null) {
+                var list = dev.caos.caosmod.FxState.recentForms.getList("formas", 10);
+                dev.caos.caosmod.FxState.recentForms = null;
+                forms(list);
             }
             while (MENU.consumeClick()) {
                 if (mc.screen == null && Net.client.tier() >= 4) HexScreen.open();

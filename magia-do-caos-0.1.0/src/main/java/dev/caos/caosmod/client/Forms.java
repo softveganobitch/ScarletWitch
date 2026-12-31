@@ -8,6 +8,9 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,12 +19,14 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 
 /** Metamorfose e corpo deitado no voo rapido. */
 @EventBusSubscriber(modid = CaosMod.ID, value = Dist.CLIENT)
 public class Forms {
     private static final Map<Integer, LivingEntity> BODIES = new HashMap<>();
+    private static final Map<Integer, CompoundTag> BODY_LOOKS = new HashMap<>();
     private static boolean rotated;
     private static final int SPIN_TICKS = 16;
     /** rolamento no voo: {anterior, atual} em graus, e ticks do giro de arrancada */
@@ -34,9 +39,11 @@ public class Forms {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             BODIES.clear();
+            BODY_LOOKS.clear();
             TILT.clear();
             ROLL.clear();
-            FxState.FORMS.clear();
+            FxState.SHAPES.clear();
+            FxState.CHANGES.clear();
             return;
         }
         FxState.CASTERS.forEach((id, c) -> {
@@ -60,23 +67,50 @@ public class Forms {
             r[0] = r[1];
             r[1] += (bank - r[1]) * 0.15F;
         });
-        FxState.FORMS.forEach((id, type) -> {
-            if (type < 0 || !(mc.level.getEntity(id) instanceof Player p)) {
+        FxState.CHANGES.forEach((id, change) -> { // a forma troca no meio do redemoinho
+            if (++change.age == 10) {
+                if (change.look.isEmpty()) FxState.SHAPES.remove(id);
+                else FxState.SHAPES.put(id, change.look);
+            }
+            if (change.age > 24) FxState.CHANGES.remove(id);
+        });
+        BODIES.keySet().removeIf(id -> !FxState.SHAPES.containsKey(id));
+        FxState.SHAPES.forEach((id, look) -> {
+            if (!look.contains("tipo") || !(mc.level.getEntity(id) instanceof Player p)) {
                 BODIES.remove(id);
                 return;
             }
-            var wanted = BuiltInRegistries.ENTITY_TYPE.byId(type);
             LivingEntity body = BODIES.get(id);
-            if (body == null || body.getType() != wanted || body.level() != mc.level) {
-                Entity made = wanted.create(mc.level);
-                if (!(made instanceof LivingEntity living)) return;
-                body = living;
+            if (body == null || !look.equals(BODY_LOOKS.get(id)) || body.level() != mc.level) {
+                body = create(mc, look);
+                if (body == null) return;
                 BODIES.put(id, body);
+                BODY_LOOKS.put(id, look);
             }
             body.tickCount++;
             float speed = (float) Math.hypot(p.getX() - p.xo, p.getZ() - p.zo);
             body.walkAnimation.update(Math.min(speed * 4F, 1F), 0.4F);
         });
+    }
+
+    private static LivingEntity create(Minecraft mc, CompoundTag look) {
+        var type = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse(look.getString("tipo")));
+        Entity made = type.create(mc.level);
+        if (!(made instanceof LivingEntity living)) return null;
+        try {
+            living.load(look.getCompound("dados").copy());
+        } catch (RuntimeException ignored) { // dados estranhos: fica a aparencia padrao
+        }
+        return living;
+    }
+
+    /** Disfarcado de outro jogador, o nome em cima da cabeca tambem muda. */
+    @SubscribeEvent
+    static void name(RenderNameTagEvent e) {
+        CompoundTag look = FxState.SHAPES.get(e.getEntity().getId());
+        if (look != null && look.contains("skin") && e.getEntity() instanceof Player) {
+            e.setContent(Component.literal(look.getString("nome")));
+        }
     }
 
     @SubscribeEvent
@@ -86,7 +120,7 @@ public class Forms {
         float pt = e.getPartialTick();
         rotated = false;
         LivingEntity body = BODIES.get(p.getId());
-        if (body != null && FxState.FORMS.getOrDefault(p.getId(), -1) >= 0) {
+        if (body != null) {
             body.setPos(p.getX(), p.getY(), p.getZ());
             body.yRotO = body.yBodyRotO = p.yBodyRotO;
             body.setYRot(p.yBodyRot);

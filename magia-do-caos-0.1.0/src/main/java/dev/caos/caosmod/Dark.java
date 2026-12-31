@@ -8,22 +8,24 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /** Nivel 5: 10 companheiro, 11 dreamwalking, e a corrupcao. */
 public class Dark {
     private static class Walk {
-        Mob mob;
-        boolean hadNoAi;
-        float forward, strafe;
-        boolean jump;
-        double fall;
-        long end, attackAt;
+        AstralForm body;
+        ServerLevel level;
+        Vec3 origin, last;
+        float yaw, pitch, health, attack;
+        long end;
     }
 
     private static final Map<UUID, Walk> WALKS = new HashMap<>();
@@ -63,46 +65,80 @@ public class Dark {
         corrupt(p, d, 10);
     }
 
+    /** A criatura some e o jogador assume o lugar e a aparencia dela; o corpo fica flutuando para tras. */
     private static void dreamwalk(ServerPlayer p, ChaosData d) {
         EntityHitResult hit = Powers.aimEntity(p);
         if (hit == null || !(hit.getEntity() instanceof Mob mob) || Powers.boss(mob)) {
             p.displayClientMessage(Component.translatable("caosmod.sem_alvo"), true);
             return;
         }
-        if (WALKS.values().stream().anyMatch(w -> w.mob == mob) || !Powers.spend(p, d, 60)) return;
+        mob.stopRiding();
+        mob.ejectPassengers();
+        mob.dropLeash(true, true);
+        CompoundTag stored = new CompoundTag();
+        ServerLevel level = p.serverLevel();
+        AstralForm body = CaosMod.ASTRAL.get().create(level);
+        if (body == null || !mob.saveAsPassenger(stored) || !Powers.spend(p, d, 60)) return;
+        Powers.forget(p);
+
         Walk w = new Walk();
-        w.mob = mob;
-        w.hadNoAi = mob.isNoAi();
-        w.end = p.level().getGameTime() + 1200;
-        mob.setNoAi(true);
+        w.level = level;
+        w.origin = p.position();
+        w.yaw = p.getYRot();
+        w.pitch = p.getXRot();
+        w.health = mob.getHealth();
+        w.attack = mob.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)
+                ? (float) mob.getAttributeValue(Attributes.ATTACK_DAMAGE) : 1F;
+        w.end = level.getGameTime() + 2400;
+        w.last = mob.position();
+        w.body = body;
+        body.setup(p.getUUID(), AstralForm.BODY);
+        body.moveTo(w.origin.x, w.origin.y + 1.2, w.origin.z, w.yaw, 0);
+        level.addFreshEntity(body);
+
+        CompoundTag save = new CompoundTag(); // para nada se perder se o jogo fechar
+        save.put("mob", stored);
+        save.putDouble("x", w.origin.x);
+        save.putDouble("y", w.origin.y);
+        save.putDouble("z", w.origin.z);
+        CompoundTag persisted = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        persisted.put("caosSonho", save);
+        p.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
         WALKS.put(p.getUUID(), w);
-        // o corpo sobe e fica flutuando enquanto a mente esta longe
-        p.setNoGravity(true);
-        if (p.level().noCollision(p, p.getBoundingBox().move(0, 1.2, 0))) {
-            p.teleportTo(p.getX(), p.getY() + 1.2, p.getZ());
-        }
-        PacketDistributor.sendToPlayer(p, new Net.Dream(mob.getId()));
+
+        CompoundTag look = Morph.look(mob);
+        Vec3 at = mob.position();
+        float yaw = mob.getYRot();
+        mob.discard();
+        p.teleportTo(level, at.x, at.y, at.z, yaw, 0F);
+        Morph.become(p, look);
+        p.displayClientMessage(Component.translatable("caosmod.sonho_inicio"), false);
     }
 
     static boolean isWalking(ServerPlayer p) {
         return WALKS.containsKey(p.getUUID());
     }
 
-    static void input(ServerPlayer p, Net.DreamInput in) {
+    /** O dano vai para a criatura possuida; os golpes dela tem a forca dela. */
+    static void hurt(LivingIncomingDamageEvent e) {
+        if (e.getSource().getDirectEntity() instanceof ServerPlayer attacker) {
+            Walk w = WALKS.get(attacker.getUUID());
+            if (w != null && e.getAmount() > 0.5F) e.setAmount(Math.max(e.getAmount(), w.attack));
+        }
+        if (!(e.getEntity() instanceof ServerPlayer p)) return;
         Walk w = WALKS.get(p.getUUID());
         if (w == null) return;
-        w.forward = Math.max(-1, Math.min(1, in.forward()));
-        w.strafe = Math.max(-1, Math.min(1, in.strafe()));
-        w.jump = in.jump();
-        long now = p.level().getGameTime();
-        if (in.attack() && now >= w.attackAt) {
-            w.attackAt = now + 15;
-            Vec3 front = w.mob.position().add(Vec3.directionFromRotation(0, w.mob.getYRot()).scale(1.5));
-            p.level().getEntitiesOfClass(LivingEntity.class, w.mob.getBoundingBox().move(front.subtract(w.mob.position())),
-                            e -> e != w.mob && e != p && !Powers.protectedPlayer(p, e))
-                    .stream().findFirst()
-                    .ifPresent(e -> e.hurt(p.damageSources().mobAttack(w.mob), 6F));
+        if (e.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            stop(p);
+            return;
         }
+        e.setCanceled(true);
+        if (p.invulnerableTime > 10) return;
+        p.invulnerableTime = 20;
+        w.health -= e.getAmount();
+        p.level().playSound(null, p.getX(), p.getY(), p.getZ(), net.minecraft.sounds.SoundEvents.PLAYER_HURT,
+                net.minecraft.sounds.SoundSource.PLAYERS, 1F, 0.8F);
+        if (w.health <= 0) stop(p);
     }
 
     static void tick(ServerPlayer p) {
@@ -112,32 +148,55 @@ public class Dark {
 
         Walk w = WALKS.get(p.getUUID());
         if (w == null) return;
-        Mob mob = w.mob;
-        if (!mob.isAlive() || mob.level() != p.level() || now > w.end || mob.distanceTo(p) > 64) {
+        if (p.level() != w.level || now > w.end || w.body.isRemoved() || p.position().distanceTo(w.origin) > 96) {
             stop(p);
             return;
         }
-        mob.setYRot(p.getYRot());
-        mob.setXRot(p.getXRot());
-        mob.setYHeadRot(p.getYRot());
-        mob.setYBodyRot(p.getYRot());
-        double yaw = Math.toRadians(p.getYRot());
-        double x = (-Math.sin(yaw) * w.forward + Math.cos(yaw) * w.strafe) * 0.22;
-        double z = (Math.cos(yaw) * w.forward + Math.sin(yaw) * w.strafe) * 0.22;
-        if (mob.onGround()) w.fall = w.jump ? 0.45 : -0.08;
-        else w.fall = Math.max(-1, w.fall - 0.08);
-        mob.move(MoverType.SELF, new Vec3(x, w.fall, z));
-        mob.fallDistance = 0;
-        if (now % 20 == 0) corrupt(p, d, 1);
+        w.last = p.position();
+        if (now % 40 == 0) corrupt(p, d, 1);
+    }
+
+    /** Bateram no corpo que ficou para tras: acorda. */
+    static void disturbed(UUID owner) {
+        Walk w = WALKS.get(owner);
+        if (w == null) return;
+        ServerPlayer p = w.level.getServer().getPlayerList().getPlayer(owner);
+        if (p != null) stop(p);
     }
 
     static void stop(ServerPlayer p) {
         Walk w = WALKS.remove(p.getUUID());
         if (w == null) return;
-        w.mob.setNoAi(w.hadNoAi);
-        p.setNoGravity(false);
-        p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
-                net.minecraft.world.effect.MobEffects.SLOW_FALLING, 60, 0, false, false));
-        if (!p.hasDisconnected()) PacketDistributor.sendToPlayer(p, new Net.Dream(-1));
+        w.body.discard();
+        Morph.clear(p);
+        restore(p, w.level, w.last, w.health);
+        p.teleportTo(w.level, w.origin.x, w.origin.y, w.origin.z, w.yaw, w.pitch);
+        p.fallDistance = 0;
+    }
+
+    /** Devolve a criatura guardada ao mundo (ou nada, se ela morreu). */
+    private static void restore(ServerPlayer p, ServerLevel level, Vec3 at, float health) {
+        CompoundTag persisted = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if (!persisted.contains("caosSonho")) return;
+        CompoundTag stored = persisted.getCompound("caosSonho").getCompound("mob");
+        persisted.remove("caosSonho");
+        EntityType.create(stored, level).ifPresent(entity -> {
+            entity.moveTo(at.x, at.y, at.z, entity.getYRot(), 0);
+            if (!level.addFreshEntity(entity)) return;
+            if (entity instanceof LivingEntity living) {
+                if (health <= 0) living.kill();
+                else if (health < living.getHealth()) living.setHealth(health);
+            }
+        });
+    }
+
+    /** O jogo fechou no meio do sonho: volta o corpo e a criatura. */
+    static void login(ServerPlayer p) {
+        CompoundTag persisted = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if (!persisted.contains("caosSonho") || WALKS.containsKey(p.getUUID())) return;
+        CompoundTag save = persisted.getCompound("caosSonho");
+        Vec3 here = p.position();
+        restore(p, p.serverLevel(), here, Float.MAX_VALUE);
+        p.teleportTo(save.getDouble("x"), save.getDouble("y"), save.getDouble("z"));
     }
 }

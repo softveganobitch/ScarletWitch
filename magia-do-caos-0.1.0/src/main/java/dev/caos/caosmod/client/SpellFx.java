@@ -5,7 +5,6 @@ import static dev.caos.caosmod.client.Vfx.*;
 import dev.caos.caosmod.AstralForm;
 import dev.caos.caosmod.FxState;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -21,16 +20,6 @@ public class SpellFx {
             if (s.spell < 0 || s.spell >= LIFE.length || ++s.age > LIFE[s.spell]) {
                 FxState.SPELLS.remove(s);
                 continue;
-            }
-            if (s.spell == 3 && s.age % 2 == 0) { // petalas do pomar
-                for (int i = 0; i < 3; i++) {
-                    mc.level.addParticle(ParticleTypes.CHERRY_LEAVES, s.x + Math.random() * 8 - 4,
-                            s.y + 2 + Math.random() * 2, s.z + Math.random() * 8 - 4, 0, 0, 0);
-                }
-            } else if (s.spell == 9 && s.age % 3 == 0) {
-                double a = Math.random() * Math.PI * 2, r = Math.random() * 6 * Math.min(1, s.age / 60.0);
-                mc.level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, s.x + Math.cos(a) * r, s.y + 0.1,
-                        s.z + Math.sin(a) * r, 0, 0.005, 0);
             }
         }
     }
@@ -105,19 +94,6 @@ public class SpellFx {
                         flame(rim, rim.add(0, 1.4 + Math.sin(time * 0.3 + i), 0), 0.12, 0.25, time * 0.6 + i, alpha);
                     }
                 }
-                case 3 -> { // domo suave do pomar
-                    for (int i = 0; i < 3; i++) {
-                        double h = i * 1.3;
-                        ring(at.add(0, h + Math.sin(time * 0.08 + i) * 0.2, 0), X, Z, 4 - h * 0.6, 4.05 - h * 0.6,
-                                48, 0, alpha / 3);
-                    }
-                    for (int i = 0; i < 6; i++) {
-                        double a = i * Math.PI / 3 + time * 0.02;
-                        sphere(head.add(Math.cos(a) * 1.4, Math.sin(time * 0.1 + i) * 0.3, Math.sin(a) * 1.4), 0.06,
-                                255, 190, 200, alpha);
-                    }
-                    if (age < 30) thread(chest, head, time, 2, alpha);
-                }
                 case 4 -> { // espelho que se abre e estilhaca
                     Vec3 mirror = at.add(0, 1, 0);
                     Vec3 face = chest.subtract(mirror).multiply(1, 0, 1);
@@ -130,72 +106,6 @@ public class SpellFx {
                         Vec3 shard = mirror.add(u.scale(Math.cos(a) * (0.5 + t * 2)))
                                 .add(0, Math.sin(a) * (0.8 + t * 1.5) - t * t, 0);
                         stroke(shard, shard.add(u.scale(0.15)).add(0, 0.22, 0), 0.04, alpha);
-                    }
-                }
-                case 5 -> { // mordaca e correntes
-                    Vec3 mouth = at.add(0, height * 0.78, 0);
-                    double r = width * 0.45;
-                    ring(mouth, X, Z, r, r + 0.05, 20, time * 0.2, alpha);
-                    ring(mouth.add(0, 0.06, 0), X, Z, r, r + 0.03, 20, -time * 0.2, alpha);
-                    ring(mouth.add(0, -0.06, 0), X, Z, r, r + 0.03, 20, time * 0.1, alpha);
-                    if (age < 25) {
-                        thread(chest, mouth, time, 2, alpha);
-                        double close = 2.5 * (1 - ease(age / 20)) + r;
-                        for (int i = 0; i < 8; i++) {
-                            double a = i * Math.PI / 4 + age * 0.3;
-                            stroke(mouth.add(Math.cos(a) * close, 0, Math.sin(a) * close),
-                                    mouth.add(Math.cos(a) * r, 0, Math.sin(a) * r), 0.025, alpha);
-                        }
-                    }
-                }
-                case 6 -> { // o corpo se abre em fitas
-                    double peel = ease(t);
-                    for (int i = 0; i < 16; i++) {
-                        double base = i * Math.PI / 8;
-                        double y0 = height * ((i % 4) / 4.0);
-                        Vec3 last = at.add(Math.cos(base) * width * 0.5, y0, Math.sin(base) * width * 0.5);
-                        for (int k = 1; k <= 18; k++) {
-                            double f = k / 18.0;
-                            double a = base + f * 4 * peel + time * 0.15;
-                            double r = width * 0.5 + peel * peel * f * 2.2;
-                            Vec3 next = at.add(Math.cos(a) * r, y0 + f * height * 0.7, Math.sin(a) * r);
-                            stroke(last, next, 0.05 * (1 - f * 0.7), (int) (alpha * (1 - f * 0.5)));
-                            last = next;
-                        }
-                    }
-                    thread(chest, middle, time, 3, alpha);
-                }
-                case 7 -> { // aneis que fecham sobre o alvo
-                    double r = 0.35 + (width + 1.6) * (1 - ease(age / 28));
-                    ring(middle, X, Z, r, r + 0.09, 32, time * 0.2, alpha);
-                    ring(middle, X, Y, r, r + 0.09, 32, -time * 0.25, alpha);
-                    ring(middle, Z, Y, r, r + 0.09, 32, time * 0.3, alpha);
-                    if (age > 26) sphere(middle, (age - 26) * 0.4, 230, 20, 50, alpha / 3);
-                    else thread(chest, middle, time, 3, alpha);
-                }
-                case 8 -> { // agulhas entrando na mente
-                    for (int i = 0; i < 18; i++) {
-                        double a = i * 2.39996, y = 1 - (i + 0.5) / 9.0;
-                        double rr = Math.sqrt(Math.max(0, 1 - y * y));
-                        Vec3 dir = new Vec3(Math.cos(a) * rr, y, Math.sin(a) * rr);
-                        double dist = 2.2 * (1 - (age * 0.06 + i * 0.13) % 1.0);
-                        stroke(head.add(dir.scale(dist + 0.5)), head.add(dir.scale(dist)), 0.035, alpha);
-                    }
-                    ring(head.add(0, 0.35, 0), X, Z, 0.4, 0.46, 24, time * 0.3, alpha);
-                    sphere(head, 0.35 + 0.08 * Math.sin(time * 0.6), 230, 20, 50, alpha / 4);
-                    thread(chest, head, time, 4, alpha);
-                }
-                case 9 -> { // nevoa rastejante
-                    double spread = 6 * ease(age / 60);
-                    for (int i = 0; i < 46; i++) {
-                        double a = i * 2.39996 + time * 0.006 * (i % 2 == 0 ? 1 : -1);
-                        double r = spread * Math.sqrt((i + 0.5) / 46.0);
-                        Vec3 puff = at.add(Math.cos(a) * r, 0.35 + 0.25 * Math.sin(time * 0.04 + i), Math.sin(a) * r);
-                        sphere(puff, 0.8 + 0.3 * Math.sin(i + time * 0.03), 150, 0, 20, (int) (22 * fade));
-                        if (i % 5 == 0) {
-                            flame(puff, puff.add(Math.cos(a + 1.5) * 1.8, 0.6, Math.sin(a + 1.5) * 1.8), 0.08, 0.4,
-                                    time * 0.1 + i, (int) (90 * fade));
-                        }
                     }
                 }
                 case 10 -> circle(at.add(0, 0.05, 0), 1.4 * ease(age / 10), time, alpha);

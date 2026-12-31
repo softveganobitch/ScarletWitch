@@ -40,15 +40,9 @@ public class ServerEvents {
 
     @SubscribeEvent
     static void login(PlayerEvent.PlayerLoggedInEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p) Grimoire.login(p);
-    }
-
-    /** Silenciados nao conseguem atirar. */
-    @SubscribeEvent
-    static void silencedShot(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
-        if (!e.getLevel().isClientSide && e.getEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot
-                && shot.getOwner() != null && Grimoire.silenced(shot.getOwner())) {
-            e.setCanceled(true);
+        if (e.getEntity() instanceof ServerPlayer p) {
+            Grimoire.login(p);
+            Dark.login(p);
         }
     }
 
@@ -93,12 +87,13 @@ public class ServerEvents {
         Reality.tick(e.getServer());
         Orbs.tick();
         Grimoire.serverTick();
+        Orchard.tick();
         Wundagore.tick(e.getServer());
     }
 
     @SubscribeEvent
     static void hurtWhileDreaming(LivingIncomingDamageEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p) Dark.stop(p); // o corpo apanhou: acorda
+        Dark.hurt(e);
     }
 
     @SubscribeEvent
