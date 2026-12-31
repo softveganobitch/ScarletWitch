@@ -95,10 +95,19 @@ public class Anims {
     private static void update(AbstractClientPlayer p, PlayerAnimationController controller, Blend b) {
         String want = wanted(p);
         boolean soft = want == null || want.equals("pairar") || want.equals("lancar");
-        if ("rajada_carga".equals(b.wanted) && soft) { // soltou a carga
+        boolean flew = "voo".equals(b.wanted) || "decolagem".equals(b.wanted);
+        if ("voo".equals(want)) {
+            if (!flew) { // arrancada antes do voo
+                want = "decolagem";
+                b.lock = 12;
+            } else if (b.lock > 0) {
+                b.lock--;
+                want = "decolagem";
+            }
+        } else if ("rajada_carga".equals(b.wanted) && soft) { // soltou a carga
             want = "rajada_disparo";
             b.lock = 13;
-        } else if (("voo".equals(b.wanted) || "pairar".equals(b.wanted)) && p.onGround()
+        } else if ((flew || "pairar".equals(b.wanted)) && p.onGround()
                 && (want == null || want.equals("pairar"))) {
             want = "pouso";
             b.lock = 11;

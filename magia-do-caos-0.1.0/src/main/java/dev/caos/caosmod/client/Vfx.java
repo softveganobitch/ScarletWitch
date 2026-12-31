@@ -62,10 +62,12 @@ public class Vfx {
             FxState.runes = java.util.List.of();
             FxState.birthAt = null;
             FxState.SPELLS.clear();
+            TRAILS.clear();
             return;
         }
         if (mc.isPaused()) return;
         SpellFx.tick();
+        trailTick(mc);
         FxState.CROWNS.forEach((id, ttl) -> {
             if (ttl <= 1) FxState.CROWNS.remove(id);
             else FxState.CROWNS.put(id, ttl - 1);
@@ -99,6 +101,71 @@ public class Vfx {
                 }
             }
         });
+    }
+
+    // ---------- cauda de energia do voo ----------
+    private static final int TRAIL_LENGTH = 26;
+    private static final java.util.Map<Integer, java.util.LinkedList<Vec3>> TRAILS = new java.util.HashMap<>();
+
+    private static void trailTick(Minecraft mc) {
+        for (Player p : mc.level.players()) {
+            FxState.Caster c = FxState.CASTERS.get(p.getId());
+            var trail = TRAILS.get(p.getId());
+            if (c != null && c.flying) {
+                if (trail == null) TRAILS.put(p.getId(), trail = new java.util.LinkedList<>());
+                trail.addFirst(p.position().add(0, 0.9, 0));
+                if (trail.size() > TRAIL_LENGTH) trail.removeLast();
+            } else if (trail != null) { // parou: a cauda se recolhe
+                for (int i = 0; i < 3 && !trail.isEmpty(); i++) trail.removeLast();
+                if (trail.isEmpty()) TRAILS.remove(p.getId());
+            }
+        }
+    }
+
+    private static void trails(Minecraft mc, double time, float pt) {
+        TRAILS.forEach((id, points) -> {
+            if (!(mc.level.getEntity(id) instanceof Player p) || points.size() < 3) return;
+            var path = new java.util.ArrayList<Vec3>(points);
+            path.set(0, p.getPosition(pt).add(0, 0.9, 0));
+            boolean first = p == mc.player && mc.options.getCameraType().isFirstPerson();
+            int n = path.size();
+            Vec3[] last = null;
+            for (int i = first ? 4 : 1; i < n; i++) {
+                double t = (double) i / (n - 1), fade = 1 - t;
+                Vec3 dir = path.get(i - 1).subtract(path.get(i));
+                if (dir.lengthSqr() < 1.0E-4) continue;
+                dir = dir.normalize();
+                Vec3 u = sideOf(dir), v = u.cross(dir);
+                double wave = 0.08 + t * 0.35; // ondula mais na ponta
+                Vec3 at = path.get(i)
+                        .add(u.scale(Math.sin(time * 0.5 - i * 0.55) * wave * 0.5))
+                        .add(v.scale(Math.cos(time * 0.4 - i * 0.6) * wave * 0.5));
+                double turn = time * 0.45 - i * 0.6, radius = 0.25 + 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.2));
+                Vec3[] now = {at,
+                        at.add(u.scale(Math.cos(turn) * radius)).add(v.scale(Math.sin(turn) * radius)),
+                        at.add(u.scale(Math.cos(turn + 2.1) * radius)).add(v.scale(Math.sin(turn + 2.1) * radius)),
+                        at.add(u.scale(Math.cos(turn + 4.2) * radius)).add(v.scale(Math.sin(turn + 4.2) * radius))};
+                if (last != null) {
+                    ribbon(last[0], now[0], 0.32 * fade, 200, 0, 30, (int) (70 * fade));
+                    ribbon(last[0], now[0], 0.16 * fade, 240, 20, 50, (int) (170 * fade));
+                    ribbon(last[0], now[0], 0.05 * fade, 255, 180, 195, (int) (230 * fade));
+                    for (int s = 1; s < 4; s++) ribbon(last[s], now[s], 0.035 * fade, 235, 15, 45, (int) (210 * fade));
+                    if ((i + (int) (time / 2)) % 4 == 0) glow(now[1 + i % 3], 0.045 * fade);
+                }
+                last = now;
+            }
+        });
+    }
+
+    /** Fita cruzada, visivel de qualquer angulo. */
+    private static void ribbon(Vec3 a, Vec3 b, double width, int red, int green, int blue, int alpha) {
+        Vec3 dir = b.subtract(a);
+        if (dir.lengthSqr() < 1.0E-5) return;
+        dir = dir.normalize();
+        Vec3 u = sideOf(dir), v = u.cross(dir);
+        for (Vec3 side : new Vec3[] {u.scale(width), v.scale(width)}) {
+            quad(a.add(side), b.add(side), b.subtract(side), a.subtract(side), red, green, blue, alpha);
+        }
     }
 
     // ---------- formas basicas ----------
@@ -559,6 +626,7 @@ public class Vfx {
         SpellFx.render(mc, time, pt);
         runes(time);
         crowns(mc, time, pt);
+        trails(mc, time, pt);
         FxState.ORBS.forEach((id, o) -> {
             Vec3 at = new Vec3(o.x + o.vx * pt, o.y + o.vy * pt, o.z + o.vz * pt);
             Vec3 back = new Vec3(o.vx, o.vy, o.vz).normalize().scale(-1);
