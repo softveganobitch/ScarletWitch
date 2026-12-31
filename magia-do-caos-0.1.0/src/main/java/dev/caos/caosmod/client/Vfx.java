@@ -1,5 +1,6 @@
 package dev.caos.caosmod.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.caos.caosmod.CaosMod;
@@ -781,6 +782,12 @@ public class Vfx {
                 vc = buffers.getBuffer(RenderType.lightning());
             }
         }
+        // o que e opaco vem antes, para a energia nao recortar livro, pedra ou sombra
+        vc = buffers.getBuffer(RenderType.debugQuads());
+        SpellFx.solid(mc, time, pt);
+        BookFx.paper(mc, e.getCamera(), pt);
+        buffers.endBatch(RenderType.debugQuads());
+        vc = buffers.getBuffer(RenderType.lightning());
         hexWall(mc.player, time);
         birth(time);
         SpellFx.render(mc, time, pt);
@@ -822,15 +829,15 @@ public class Vfx {
             if (c.pose == FxState.SHIELD) barrier(p, c, time, pt);
         });
         BookFx.embers(mc, e.getCamera(), time, pt);
+        RenderSystem.depthMask(false);
         buffers.endBatch(RenderType.lightning());
+        RenderSystem.depthMask(true);
         // nevoa vermelha por ultimo, para nao esconder as chamas do outro lado
         vc = buffers.getBuffer(RenderType.debugQuads());
         FxState.CASTERS.forEach((id, c) -> {
             if (c.pose == FxState.SHIELD && mc.level.getEntity(id) instanceof Player p) barrierHaze(p, c, time, pt);
         });
-        SpellFx.solid(mc, time, pt);
         MistFx.body(mc, e.getCamera(), time, pt);
-        BookFx.paper(mc, e.getCamera(), pt);
         buffers.endBatch(RenderType.debugQuads());
         pose.popPose();
     }

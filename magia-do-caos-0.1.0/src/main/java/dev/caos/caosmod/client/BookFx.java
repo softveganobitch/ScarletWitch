@@ -37,7 +37,9 @@ final class BookFx {
     private static Plane plane(Minecraft mc, Camera camera, Player p, FxState.Floating book, float pt) {
         double age = book.age + pt, bob = Math.sin(age * 0.11) * 0.08;
         Vec3 at;
+        double size = 1;
         if (p == mc.player && mc.options.getCameraType().isFirstPerson()) {
+            size = 0.6;
             Vec3 look = p.getViewVector(pt), side = sideOf(look);
             at = p.getEyePosition(pt).add(look.scale(1.25)).add(side.scale(-0.8 + Math.sin(age * 0.05) * 0.08))
                     .add(0, -0.45 + bob, 0);
@@ -49,7 +51,7 @@ final class BookFx {
         Vec3 normal = camera.getPosition().subtract(at).normalize().add(0, 0.25, 0).normalize();
         Vec3 right = new Vec3(0, 1, 0).cross(normal);
         right = right.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : right.normalize();
-        return new Plane(at, right, normal.cross(right), normal);
+        return new Plane(at, right.scale(size), normal.cross(right).scale(size), normal.scale(size));
     }
 
     private static double noise(int i) {
@@ -141,7 +143,6 @@ final class BookFx {
         FxState.BOOKS.forEach((id, book) -> {
             if (!(mc.level.getEntity(id) instanceof Player player)) return;
             Plane p = plane(mc, camera, player, book, pt);
-            sphere(p.point(0, 0, -0.1), 0.2, 150, 10, 10, 22);
             for (int i = 0; i < 18; i++) {
                 double life = (time * 0.025 + noise(i)) % 1.0;
                 double x = (noise(i + 100) - 0.5) * 2 * (W + 0.03);
@@ -152,7 +153,11 @@ final class BookFx {
                         at.subtract(p.right.scale(r)), 255, 100 + (int) (noise(i + 7) * 80), 30,
                         (int) (255 * (1 - life)));
             }
-            if (book.turn < TURN) sphere(p.at, 0.25 + book.turn * 0.03, 230, 20, 40, 60 - book.turn * 4);
+            if (book.turn < TURN) { // contorno aceso na troca de pagina
+                double x = W + 0.07, y = H / 2 + 0.06;
+                Vec3[] edge = {p.point(-x, -y, 0), p.point(x, -y, 0), p.point(x, y, 0), p.point(-x, y, 0)};
+                for (int i = 0; i < 4; i++) stroke(edge[i], edge[(i + 1) % 4], 0.012, 220 - book.turn * 15);
+            }
         });
     }
 }
