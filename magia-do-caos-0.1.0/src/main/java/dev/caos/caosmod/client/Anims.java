@@ -82,10 +82,12 @@ public class Anims {
 
     private static String wanted(AbstractClientPlayer p) {
         FxState.Caster c = FxState.CASTERS.get(p.getId());
-        if (c == null) return null;
+        String gesture = SpellFx.gesture(p.getId());
+        if (c == null) return gesture;
         if (c.pose == FxState.BIRTH) return "hex";
         if (c.pose == FxState.CHARGE) return "rajada_carga";
         if (c.flying) return "voo";
+        if (gesture != null) return gesture;
         if (c.pose == FxState.HOLD) return "telecinese";
         if (c.pose == FxState.CAST) return "lancar";
         if (c.pose == FxState.FLOAT && !p.onGround()) return "pairar";

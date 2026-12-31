@@ -192,6 +192,13 @@ public class Net {
                     book.turn = 0;
                 }
                 book.ttl = 30;
+            } else if (msg.kind() == 27) { // um golpe de um feitico
+                var s = new FxState.Spell();
+                s.spell = (int) msg.power();
+                s.hit = true;
+                s.entity = s.caster = msg.entity();
+                s.x = s.fromX = a.x; s.y = s.fromY = a.y; s.z = s.fromZ = a.z;
+                FxState.SPELLS.add(s);
             } else if (msg.kind() >= 30) { // feitico do Darkhold
                 var s = new FxState.Spell();
                 s.spell = msg.kind() - 30;

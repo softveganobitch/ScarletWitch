@@ -828,6 +828,7 @@ public class Vfx {
         FxState.CASTERS.forEach((id, c) -> {
             if (c.pose == FxState.SHIELD && mc.level.getEntity(id) instanceof Player p) barrierHaze(p, c, time, pt);
         });
+        SpellFx.solid(mc, time, pt);
         MistFx.body(mc, e.getCamera(), time, pt);
         BookFx.paper(mc, e.getCamera(), pt);
         buffers.endBatch(RenderType.debugQuads());

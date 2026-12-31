@@ -10,6 +10,13 @@ public class FxState {
     public static class Spell {
         public int spell, entity, caster, age;
         public double x, y, z, fromX, fromY, fromZ;
+        /** Impacto de um feitico de varios golpes. */
+        public boolean hit;
+        public double height = 1.8, width = 0.8;
+        public double lastX, lastY, lastZ;
+        public boolean placed;
+        public java.util.List<Integer> near = new java.util.ArrayList<>();
+        public java.util.List<net.minecraft.world.phys.Vec3> nearAt = new java.util.ArrayList<>();
     }
 
     public static final java.util.List<Spell> SPELLS = new java.util.concurrent.CopyOnWriteArrayList<>();

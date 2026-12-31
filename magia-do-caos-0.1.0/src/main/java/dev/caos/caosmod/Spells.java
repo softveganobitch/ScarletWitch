@@ -313,7 +313,10 @@ public final class Spells {
         add("apocalipse", PROIBIDOS, 150, 25, "Apocalipse", "O céu desaba ao seu redor.",
                 self(c -> repeat(c, 120, 4, () -> {
                     var at = scatter(c, c.p().position(), 18);
-                    if (at.distanceTo(c.p().position()) > 5) explode(c, at, 3F, 16);
+                    if (at.distanceTo(c.p().position()) > 5) {
+                        impact(c, "apocalipse", at);
+                        later(c, 6, () -> explode(c, at, 3F, 16));
+                    }
                 })));
         add("ceifar", PROIBIDOS, 100, 15, "Ceifar Almas", "Fere todos e cura você.",
                 self(c -> foes(c, c.p().position(), 16).forEach(t -> {

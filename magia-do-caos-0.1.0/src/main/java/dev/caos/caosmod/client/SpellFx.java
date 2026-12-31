@@ -3,6 +3,23 @@ package dev.caos.caosmod.client;
 import static dev.caos.caosmod.client.Vfx.*;
 
 import dev.caos.caosmod.AstralForm;
+import dev.caos.caosmod.CaosMod;
+import dev.caos.caosmod.client.art.Art;
+import dev.caos.caosmod.client.art.Brush;
+import dev.caos.caosmod.client.art.S;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import dev.caos.caosmod.FxState;
 import dev.caos.caosmod.SpellKit;
 import dev.caos.caosmod.Spells;
@@ -20,13 +37,188 @@ public class SpellFx {
         return spell < LIFE.length ? LIFE[spell] : 40;
     }
 
+    /** Gesto do corpo de cada jogador: nome e ate quando. */
+    private static final Map<Integer, Gesture> GESTURES = new HashMap<>();
+
+    private record Gesture(String name, int ticks) {}
+
+    static String gesture(int player) {
+        Gesture g = GESTURES.get(player);
+        return g == null ? null : g.name;
+    }
+
+    private static Art.Anim art(FxState.Spell s) {
+        if (s.spell < 0 || s.spell >= Spells.ALL.size()) return null;
+        return Art.ALL.get(Spells.ALL.get(s.spell).id() + (s.hit ? "#hit" : ""));
+    }
+
     static void tick() {
         Minecraft mc = Minecraft.getInstance();
+        Brush.sink = Vfx::quad;
+        GESTURES.entrySet().removeIf(e -> e.getValue().ticks <= 1);
+        GESTURES.replaceAll((id, g) -> new Gesture(g.name, g.ticks - 1));
+        if (mc.level == null) {
+            FxState.SPELLS.clear();
+            return;
+        }
         for (FxState.Spell s : FxState.SPELLS) {
-            if (s.spell < 0 || s.spell >= Spells.ALL.size() || ++s.age > life(s.spell)) {
+            Art.Anim anim = art(s);
+            if (s.spell < 0 || s.spell >= Spells.ALL.size() || ++s.age > (anim != null ? anim.life : life(s.spell))) {
                 FxState.SPELLS.remove(s);
                 continue;
             }
+            if (anim == null) continue;
+            if (s.age == 1) start(mc, s, anim);
+            Entity on = mc.level.getEntity(s.entity);
+            // efeitos duradouros acabam se o alvo sumir
+            if (s.age > 60 && (on == null || !on.isAlive()) && !s.hit) {
+                FxState.SPELLS.remove(s);
+                continue;
+            }
+            S where = scene(mc, s, anim, 0, 0);
+            int now = s.age - 1;
+            for (Art.Cue cue : anim.sounds) {
+                if (cue.tick() != now) continue;
+                SoundEvent sound = BuiltInRegistries.SOUND_EVENT.get(ResourceLocation.parse(cue.sound()));
+                if (sound != null) {
+                    mc.level.playLocalSound(where.at.x, where.at.y, where.at.z, sound, SoundSource.PLAYERS,
+                            cue.volume(), cue.pitch(), false);
+                }
+            }
+            for (Art.Spray spray : anim.sprays) {
+                if (now >= spray.from() && now < spray.to()) spray(mc, spray, where);
+            }
+        }
+    }
+
+    private static void start(Minecraft mc, FxState.Spell s, Art.Anim anim) {
+        if (s.hit) return;
+        // lancar de novo substitui o efeito anterior
+        FxState.SPELLS.removeIf(o -> o != s && !o.hit && o.spell == s.spell && o.caster == s.caster);
+        GESTURES.put(s.caster, new Gesture(anim.body, 22));
+        Vec3 centre = new Vec3(s.x, s.y, s.z);
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof LivingEntity && e.isAlive() && e.getId() != s.caster && e.getId() != s.entity
+                    && e.distanceToSqr(centre) <= anim.reach * anim.reach && s.near.size() < 24) {
+                s.near.add(e.getId());
+                s.nearAt.add(e.position().add(0, e.getBbHeight() / 2, 0));
+            }
+        }
+    }
+
+    private static void spray(Minecraft mc, Art.Spray spray, S where) {
+        if (!(BuiltInRegistries.PARTICLE_TYPE.get(ResourceLocation.parse(spray.particle()))
+                instanceof SimpleParticleType type)) {
+            return;
+        }
+        Vec3 base = switch (spray.where()) {
+            case AT -> where.at.add(0, 0.2, 0);
+            case MID -> where.mid();
+            case HEAD -> where.head();
+            case FROM -> where.from.add(0, 0.8, 0);
+            case HAND -> where.hand();
+            case ABOVE -> where.at.add(0, 3, 0);
+            case ORIGIN -> where.origin.add(0, 0.8, 0);
+        };
+        var random = mc.level.random;
+        double spread = spray.spread(), speed = spray.speed();
+        for (int i = 0; i < spray.count(); i++) {
+            mc.level.addParticle(type, base.x + (random.nextDouble() * 2 - 1) * spread,
+                    base.y + (random.nextDouble() * 2 - 1) * spread * 0.4,
+                    base.z + (random.nextDouble() * 2 - 1) * spread, (random.nextDouble() * 2 - 1) * speed,
+                    (random.nextDouble() * 2 - 1) * speed, (random.nextDouble() * 2 - 1) * speed);
+        }
+    }
+
+    /** Junta tudo que o desenho precisa saber neste instante. */
+    private static S scene(Minecraft mc, FxState.Spell s, Art.Anim anim, double time, float pt) {
+        S out = new S();
+        out.age = Math.max(0, s.age - 1 + pt);
+        out.life = anim.life;
+        out.time = time;
+        out.fade = Math.max(0, Math.min(1, Math.min(out.age / 3, (anim.life - out.age) / 8)));
+        out.origin = new Vec3(s.fromX, s.fromY, s.fromZ);
+        Entity source = s.hit ? null : mc.level.getEntity(s.caster);
+        out.from = source != null ? source.getPosition(pt) : out.origin;
+        out.look = source != null ? source.getViewVector(pt) : new Vec3(0, 0, 1);
+        out.camera = mc.gameRenderer.getMainCamera().getPosition();
+
+        var effect = Spells.ALL.get(s.spell).effect();
+        boolean point = s.hit || anim.fixed || effect != null && effect.aim() == SpellKit.Aim.POINT;
+        Entity target = point ? null : mc.level.getEntity(s.entity);
+        if (target != null) {
+            out.at = target.getPosition(pt);
+            out.h = s.height = target.getBbHeight();
+            out.w = s.width = Math.max(0.6, target.getBbWidth());
+            s.lastX = out.at.x;
+            s.lastY = out.at.y;
+            s.lastZ = out.at.z;
+            s.placed = true;
+        } else if (s.placed) { // o alvo morreu: fica onde estava
+            out.at = new Vec3(s.lastX, s.lastY, s.lastZ);
+            out.h = s.height;
+            out.w = s.width;
+        } else {
+            out.at = new Vec3(s.x, s.y, s.z);
+        }
+        for (int i = 0; i < s.near.size(); i++) {
+            Entity e = mc.level.getEntity(s.near.get(i));
+            if (e != null && e.isAlive()) s.nearAt.set(i, e.getPosition(pt).add(0, e.getBbHeight() / 2, 0));
+            out.near.add(s.nearAt.get(i));
+        }
+        return out;
+    }
+
+    /** As partes opacas (fumaca, pedra, sombra), desenhadas depois da energia. */
+    static void solid(Minecraft mc, double time, float pt) {
+        for (FxState.Spell s : FxState.SPELLS) {
+            Art.Anim anim = art(s);
+            if (anim != null && s.age > 0) anim.solid.accept(scene(mc, s, anim, time, pt));
+        }
+    }
+
+    /** Forca do clarao ou do tremor para quem esta olhando. */
+    private static double closeness(Minecraft mc, FxState.Spell s) {
+        double d = mc.player.position().distanceTo(new Vec3(s.x, s.y, s.z));
+        if (s.caster == mc.player.getId()) return 1;
+        return Math.max(0, Math.min(1, (40 - d) / 24));
+    }
+
+    @EventBusSubscriber(modid = CaosMod.ID, value = Dist.CLIENT)
+    public static class Screen {
+        @SubscribeEvent
+        static void flash(RenderGuiEvent.Post e) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null) return;
+            float pt = e.getPartialTick().getGameTimeDeltaPartialTick(false);
+            var g = e.getGuiGraphics();
+            for (FxState.Spell s : FxState.SPELLS) {
+                Art.Anim anim = art(s);
+                if (anim == null || anim.flashAlpha == 0) continue;
+                double k = (s.age - 1 + pt - anim.flashAt) / anim.flashLength;
+                if (k < 0 || k >= 1) continue;
+                double strength = Math.min(1, Math.min(k * 6, (1 - k) * 1.6));
+                int alpha = (int) (anim.flashAlpha * strength * closeness(mc, s));
+                if (alpha > 3) g.fill(0, 0, g.guiWidth(), g.guiHeight(), alpha << 24 | anim.flashColor);
+            }
+        }
+
+        @SubscribeEvent
+        static void shake(ViewportEvent.ComputeCameraAngles e) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null) return;
+            double total = 0, t = mc.player.tickCount + e.getPartialTick();
+            for (FxState.Spell s : FxState.SPELLS) {
+                Art.Anim anim = art(s);
+                if (anim == null || anim.shake == 0) continue;
+                double k = (s.age - 1 + e.getPartialTick() - anim.shakeAt) / anim.shakeLength;
+                if (k >= 0 && k < 1) total += anim.shake * (1 - k) * closeness(mc, s);
+            }
+            total = Math.min(total, 5);
+            if (total <= 0) return;
+            e.setPitch(e.getPitch() + (float) (Math.sin(t * 3.7) * total * 0.6));
+            e.setYaw(e.getYaw() + (float) (Math.sin(t * 2.9 + 1) * total * 0.4));
+            e.setRoll(e.getRoll() + (float) (Math.sin(t * 4.3 + 2) * total * 0.5));
         }
     }
 
@@ -57,147 +249,35 @@ public class SpellFx {
         }
     }
 
-    /** O selo do feitico flutuando acima de onde ele age. */
-    private static void seal(Minecraft mc, int spell, Vec3 at, double height, double width, double time,
-                             double fade, int alpha) {
-        Vec3 centre = at.add(0, height + 0.75, 0);
-        Vec3 face = mc.gameRenderer.getMainCamera().getPosition().subtract(centre).multiply(1, 0, 1);
-        Vec3 side = face.lengthSqr() < 0.01 ? X : sideOf(face.normalize());
-        double r = (0.35 + width * 0.25) * ease(fade), c = Math.cos(time * 0.08), n = Math.sin(time * 0.08);
-        for (double[] l : Sigil.lines(spell)) {
-            Vec3 a = centre.add(side.scale((l[0] * c - l[1] * n) * r)).add(0, (l[0] * n + l[1] * c) * r, 0);
-            Vec3 b = centre.add(side.scale((l[2] * c - l[3] * n) * r)).add(0, (l[2] * n + l[3] * c) * r, 0);
-            stroke(a, b, 0.014, alpha);
-        }
-    }
-
-    /** Cada capitulo do livro tem o seu movimento. */
-    private static void chapter(int category, Vec3 at, double height, double width, double time, double t,
-                                int alpha) {
-        Vec3 middle = at.add(0, height / 2, 0);
-        double grow = ease(t * 2);
-        switch (category) {
-            case 0 -> { // destruicao: estacas convergindo e um estouro
-                for (int i = 0; i < 12; i++) {
-                    double a = i * 2.39996;
-                    Vec3 dir = new Vec3(Math.cos(a), Math.sin(i * 1.7) * 0.8, Math.sin(a)).normalize();
-                    flame(middle.add(dir.scale(3 * (1 - grow) + 0.2)), middle.add(dir.scale(4 * (1 - grow) + 0.9)),
-                            0.09, 0.15, time + i, alpha);
-                }
-                sphere(middle, 0.2 + 2.2 * ease((t - 0.45) * 2), 230, 20, 50, (int) (alpha * 0.4 * (1 - t)));
-            }
-            case 1 -> { // protecao: aros formando uma cupula
-                for (int i = 0; i < 6; i++) {
-                    double a = i * Math.PI / 6 + time * 0.05;
-                    ring(middle, new Vec3(Math.cos(a), 0, Math.sin(a)), Y, grow * (width + 0.7),
-                            grow * (width + 0.76), 28, 0, alpha / 2);
-                }
-                sphere(middle, grow * (width + 0.72), 200, 10, 40, alpha / 6);
-            }
-            case 2 -> { // mente: fios rodando a cabeca e aneis subindo
-                Vec3 head = at.add(0, height * 0.9, 0);
-                for (int i = 0; i < 3; i++) {
-                    double k = (t * 2 + i / 3.0) % 1.0;
-                    ring(head.add(0, k * 0.8 - 0.2, 0), X, Z, width * (0.3 + k * 0.5), width * (0.34 + k * 0.5),
-                            24, 0, (int) (alpha * (1 - k)));
-                }
-                for (int i = 0; i < 6; i++) {
-                    double a = time * 0.25 + i * Math.PI / 3;
-                    flame(head.add(Math.cos(a) * width, 0, Math.sin(a) * width),
-                            head.add(Math.cos(a + 1.4) * width * 0.7, 0.2, Math.sin(a + 1.4) * width * 0.7),
-                            0.03, 0.12, time + i, alpha);
-                }
-            }
-            case 3 -> { // maldicoes: correntes escorrendo de cima
-                for (int i = 0; i < 9; i++) {
-                    double a = i * Math.PI * 2 / 9 + time * 0.04, r = width * 0.75;
-                    Vec3 top = at.add(Math.cos(a) * r, height + 0.6, Math.sin(a) * r);
-                    Vec3 low = top.add(0, -(height + 0.6) * grow, 0);
-                    flame(top, low, 0.035, 0.18, time * 0.3 + i, alpha);
-                    ring(low, X, Y, 0.07, 0.1, 8, time * 0.2, alpha);
-                }
-            }
-            case 4 -> { // transformacao: espiral dupla dos pes a cabeca
-                for (int strand = 0; strand < 2; strand++) {
-                    Vec3 last = null;
-                    for (int i = 0; i <= 26; i++) {
-                        double u = i / 26.0 * grow, a = u * Math.PI * 5 + strand * Math.PI + time * 0.3;
-                        double r = width * 0.8 * (1 - 0.3 * u);
-                        Vec3 next = at.add(Math.cos(a) * r, u * (height + 0.3), Math.sin(a) * r);
-                        if (last != null) flame(last, next, 0.08, 0.02, time + i, alpha);
-                        last = next;
-                    }
-                }
-                sphere(middle, width * (0.5 + t), 255, 90, 110, (int) (120 * Math.max(0, 1 - Math.abs(t - 0.5) * 4)));
-            }
-            case 5 -> { // invocacao: circulos no chao e colunas
-                circle(at.add(0, 0.07, 0), 2.6 * grow, time * 2, alpha);
-                for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4;
-                    Vec3 foot = at.add(Math.cos(a) * 2.2 * grow, 0, Math.sin(a) * 2.2 * grow);
-                    flame(foot, foot.add(0, 2.4 * Math.sin(Math.PI * t), 0), 0.22, 0.2, time * 0.5 + i, alpha);
-                }
-            }
-            case 6 -> { // movimento: riscos de velocidade
-                for (int i = 0; i < 14; i++) {
-                    double a = i * 2.39996, k = (t * 2.5 + i * 0.13) % 1.0;
-                    Vec3 low = at.add(Math.cos(a) * width, k * height * 1.6 - 0.3, Math.sin(a) * width);
-                    flame(low, low.add(0, 0.7, 0), 0.04, 0.05, time + i, (int) (alpha * (1 - k)));
-                }
-                ring(at.add(0, 0.1, 0), X, Z, 2 * grow, 2 * grow + 0.15, 40, 0, (int) (alpha * (1 - t)));
-            }
-            case 7 -> { // natureza: petalas em redemoinho
-                for (int i = 0; i < 28; i++) {
-                    double a = i * 2.39996 + time * 0.12, r = 0.4 + 2.2 * grow * ((i % 7) / 7.0 + 0.2);
-                    Vec3 p = at.add(Math.cos(a) * r, 0.2 + (i % 5) * 0.35 + Math.sin(time * 0.1 + i) * 0.2,
-                            Math.sin(a) * r);
-                    Vec3 u = new Vec3(-Math.sin(a), 0, Math.cos(a)).scale(0.1);
-                    red(p.subtract(u), p.add(0, 0.06, 0), p.add(u), p.add(0, -0.06, 0), alpha);
-                }
-            }
-            case 8 -> { // materia: blocos de luz se montando
-                for (int i = 0; i < 10; i++) {
-                    double a = i * Math.PI / 5 + time * 0.06, r = 0.5 + 2 * (1 - grow);
-                    Vec3 p = middle.add(Math.cos(a) * r, Math.sin(i * 1.9) * height * 0.5, Math.sin(a) * r);
-                    Vec3 u = new Vec3(Math.cos(a + time * 0.1), 0, Math.sin(a + time * 0.1));
-                    Vec3 v = new Vec3(-u.z, 0, u.x);
-                    ring(p, u, Y, 0.12, 0.17, 4, Math.PI / 4, alpha);
-                    ring(p, v, Y, 0.12, 0.17, 4, Math.PI / 4, alpha);
-                    ring(p.add(0, 0.11, 0), u, v, 0.12, 0.17, 4, Math.PI / 4, alpha);
-                    ring(p.add(0, -0.11, 0), u, v, 0.12, 0.17, 4, Math.PI / 4, alpha);
-                }
-            }
-            default -> { // proibidos: tudo escurece e racha
-                sphere(middle, 0.3 + 5 * grow, 150, 0, 20, (int) (alpha * 0.25 * (1 - t)));
-                for (int i = 0; i < 16; i++) {
-                    double a = i * 2.39996, r = (1.5 + i % 4) * grow;
-                    Vec3 mid = at.add(Math.cos(a) * r * 0.5, 0.1, Math.sin(a) * r * 0.5);
-                    Vec3 end = at.add(Math.cos(a + 0.35) * r, 0.1, Math.sin(a + 0.35) * r);
-                    stroke(at.add(0, 0.1, 0), mid, 0.05, alpha);
-                    stroke(mid, end, 0.03, alpha);
-                    flame(end, end.add(0, 2.5 * Math.sin(Math.PI * t), 0), 0.15, 0.25, time * 0.6 + i, alpha);
-                }
-                circle(at.add(0, 0.06, 0), 3 * grow, -time, alpha);
-            }
-        }
-    }
-
     static void render(Minecraft mc, double time, float pt) {
+        Brush.sink = Vfx::quad;
         for (FxState.Spell s : FxState.SPELLS) {
             if (s.spell < 0 || s.spell >= Spells.ALL.size()) continue;
+            Art.Anim anim = art(s);
+            if (anim != null) {
+                if (s.age == 0) continue;
+                S scene = scene(mc, s, anim, time, pt);
+                anim.glow.accept(scene);
+                if (!s.hit && scene.age < 12) { // o selo do livro pisca na mao
+                    Vec3 c = scene.hand().add(scene.look.scale(0.25)), side = sideOf(scene.look);
+                    Vec3 up = side.cross(scene.look).normalize();
+                    double r = 0.3 * ease(scene.age / 6);
+                    for (double[] l : Sigil.lines(s.spell)) {
+                        stroke(c.add(side.scale(l[0] * r)).add(up.scale(l[1] * r)),
+                                c.add(side.scale(l[2] * r)).add(up.scale(l[3] * r)), 0.008,
+                                (int) (220 * (1 - scene.age / 12)));
+                    }
+                }
+                continue;
+            }
+            if (s.spell >= LIFE.length) continue;
             double age = s.age + pt, t = Math.min(1, age / life(s.spell));
             double fade = Math.min(1, Math.min(age / 5, (life(s.spell) - age) / 10));
             if (fade <= 0) continue;
             int alpha = (int) (220 * fade);
             Entity target = mc.level.getEntity(s.entity);
-            var effect = Spells.ALL.get(s.spell).effect();
-            SpellKit.Aim aim = effect == null ? null : effect.aim();
             Vec3 at = new Vec3(s.x, s.y, s.z);
-            if (target != null && (s.spell == Spells.SONHO || s.spell == Spells.POMAR || aim == SpellKit.Aim.SELF
-                    || aim == SpellKit.Aim.ENTITY || aim == SpellKit.Aim.CONTROL)) {
-                at = target.getPosition(pt);
-            }
-            if (aim == SpellKit.Aim.POINT) target = null; // o ponto nao tem o tamanho de quem lanca
+            if (target != null && (s.spell == Spells.SONHO || s.spell == Spells.POMAR)) at = target.getPosition(pt);
             double height = target != null ? target.getBbHeight() : 1.8;
             double width = target != null ? Math.max(0.6, target.getBbWidth()) : 0.8;
             Vec3 middle = at.add(0, height / 2, 0), head = at.add(0, height * 0.88, 0);
@@ -248,14 +328,7 @@ public class SpellFx {
                     }
                     sphere(at.add(0, 1, 0), 1 + 4 * ease(t * 2), 230, 20, 50, (int) (60 * (1 - t)));
                 }
-                default -> {
-                    boolean onSelf = aim == SpellKit.Aim.SELF;
-                    Vec3 centre = onSelf ? caster : at;
-                    double h = onSelf ? 1.8 : height, w = onSelf ? 0.8 : width;
-                    if (!onSelf) thread(chest, centre.add(0, h / 2, 0), time, 2, (int) (alpha * (1 - t)));
-                    seal(mc, s.spell, centre, h, w, time, fade, alpha);
-                    chapter(Spells.ALL.get(s.spell).category(), centre, h, w, time, t, alpha);
-                }
+                default -> {}
             }
         }
         forms(mc, time, pt);

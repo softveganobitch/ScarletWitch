@@ -201,10 +201,14 @@ public final class SpellKit {
         }
     }
 
+    /** Avisa quem esta vendo para desenhar um golpe neste ponto. */
+    static void impact(Cast c, String id, Vec3 at) {
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntityAndSelf(c.p(), new Net.Fx(27,
+                c.p().getId(), at.toVector3f(), at.toVector3f(), Spells.indexOf(id)));
+    }
+
     static void strike(Cast c, Vec3 at, float damage) {
-        for (int i = 0; i < 16; i++) {
-            c.level().sendParticles(Powers.RED, at.x, at.y + i * 0.5, at.z, 3, 0.05, 0.2, 0.05, 0);
-        }
+        impact(c, "chuva_lancas", at);
         c.level().playSound(null, at.x, at.y, at.z, SoundEvents.TRIDENT_HIT, SoundSource.PLAYERS, 1F, 0.6F);
         foes(c, at, 2.5).forEach(t -> hurt(c, t, damage));
     }

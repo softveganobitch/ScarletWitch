@@ -300,7 +300,6 @@ public class Grimoire {
         ServerLevel level = p.serverLevel();
         fx(p, index, victim != null ? victim : p, point);
         sound(level, p.position(), SoundEvents.EVOKER_CAST_SPELL, 1F, 0.6F + p.getRandom().nextFloat() * 0.6F);
-        pose(p, aim == Aim.SELF ? FxState.RITUAL : FxState.GRIP, 16);
         spell.effect().run().accept(new SpellKit.Cast(p, level, point, victim));
         cost(p, d, spell.corruption());
     }
