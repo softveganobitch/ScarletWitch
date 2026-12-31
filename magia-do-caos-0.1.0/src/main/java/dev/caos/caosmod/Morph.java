@@ -29,7 +29,7 @@ public class Morph {
             return;
         }
         EntityHitResult hit = Powers.aimEntity(p);
-        if (hit == null || !(hit.getEntity() instanceof LivingEntity target) || target instanceof AstralForm) {
+        if (hit == null || !(hit.getEntity() instanceof LivingEntity target)) {
             openMemory(p); // olhando para o nada: escolher entre as formas guardadas
             return;
         }
