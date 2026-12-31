@@ -168,6 +168,36 @@ public class Vfx {
         }
     }
 
+    /** Energia sob os pes enquanto levita: jatos ondulando, fios em espiral e um aro pulsando. */
+    private static void footEnergy(Player p, double time, float pt) {
+        Vec3 base = p.getPosition(pt);
+        double yaw = Math.toRadians(p.yBodyRot);
+        Vec3 side = new Vec3(Math.cos(yaw), 0, Math.sin(yaw));
+        for (int s = -1; s <= 1; s += 2) {
+            Vec3 foot = base.add(side.scale(0.13 * s)).add(0, 0.12, 0);
+            glow(foot, 0.07);
+            for (int i = 0; i < 4; i++) {
+                double a = i * Math.PI / 2 + time * 0.12 * s;
+                double length = 0.7 + 0.35 * Math.sin(time * 0.2 + i * 1.7 + s);
+                flame(foot, foot.add(Math.cos(a) * 0.28, -length, Math.sin(a) * 0.28), 0.045, 0.13,
+                        time * 0.35 + i * 2 + s, 210);
+            }
+        }
+        for (int strand = 0; strand < 3; strand++) { // fios subindo em volta das pernas
+            Vec3 last = null;
+            for (int i = 0; i <= 18; i++) {
+                double t = i / 18.0, a = strand * Math.PI * 2 / 3 + time * 0.15 + t * 5;
+                double radius = 0.55 - 0.3 * t;
+                Vec3 at = base.add(Math.cos(a) * radius, -0.5 + t * 1.4, Math.sin(a) * radius);
+                if (last != null) stroke(last, at, 0.018, (int) (200 * Math.sin(Math.PI * t)));
+                last = at;
+            }
+        }
+        double beat = (time * 0.04) % 1.0;
+        ring(base.add(0, -0.55, 0), new Vec3(1, 0, 0), new Vec3(0, 0, 1),
+                0.2 + beat * 0.7, 0.24 + beat * 0.72, 28, 0, (int) (150 * (1 - beat)));
+    }
+
     // ---------- formas basicas ----------
     static void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int red, int green, int blue, int alpha) {
         Vec3[] order = {a, b, c, d, d, c, b, a}; // os dois lados
@@ -653,6 +683,7 @@ public class Vfx {
         FxState.CASTERS.forEach((id, c) -> {
             if (!(mc.level.getEntity(id) instanceof Player p)) return;
             handFire(p, c, time, pt);
+            if (c.pose != FxState.NONE && !c.flying && !p.onGround()) footEnergy(p, time, pt);
             if (c.pose == FxState.BEAM) beam(p, c, time, pt);
             if (c.pose == FxState.SHIELD) {
                 Vec3 look = p.getViewVector(pt);

@@ -360,7 +360,6 @@ public class Powers {
             // o efeito evita que o servidor expulse o jogador por voar
             p.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 10, 0, false, false, false));
             p.fallDistance = 0;
-            p.serverLevel().sendParticles(RED, p.getX(), p.getY(), p.getZ(), 3, 0.25, 0.05, 0.25, 0);
             if (time % ((p.isSprinting() ? 2 : 4) * (d.level >= 4 ? 3 : 1)) == 0) d.energy--;
             if (d.energy <= 0) {
                 LEVITATING.remove(id);
