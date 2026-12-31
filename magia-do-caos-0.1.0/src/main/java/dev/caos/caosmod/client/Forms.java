@@ -46,7 +46,6 @@ public class Forms {
             float[] t = TILT.computeIfAbsent(p.getId(), id -> new float[2]);
             t[0] = t[1];
             t[1] += (target - t[1]) * 0.18F;
-            }
         });
         FxState.FORMS.forEach((id, type) -> {
             if (type < 0 || !(mc.level.getEntity(id) instanceof Player p)) {
