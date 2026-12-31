@@ -22,19 +22,30 @@ import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 public class Forms {
     private static final Map<Integer, LivingEntity> BODIES = new HashMap<>();
     private static boolean rotated;
+    /** inclinacao do corpo no voo: {anterior, atual}, em graus */
+    private static final Map<Integer, float[]> TILT = new HashMap<>();
 
     @SubscribeEvent
     static void tick(ClientTickEvent.Post e) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             BODIES.clear();
+            TILT.clear();
             FxState.FORMS.clear();
             return;
         }
         FxState.CASTERS.forEach((id, c) -> {
             if (mc.level.getEntity(id) instanceof Player p) {
                 double speed = Math.hypot(Math.hypot(p.getX() - p.xo, p.getY() - p.yo), p.getZ() - p.zo);
-                c.flying = c.pose == FxState.FLOAT && speed > 0.45;
+                c.flying = c.pose == FxState.FLOAT && speed > (c.flying ? 0.35 : 0.45);
+            }
+        });
+        mc.level.players().forEach(p -> {
+            var c = FxState.CASTERS.get(p.getId());
+            float target = c != null && c.flying ? Math.max(20, 90 + p.getXRot()) : 0;
+            float[] t = TILT.computeIfAbsent(p.getId(), id -> new float[2]);
+            t[0] = t[1];
+            t[1] += (target - t[1]) * 0.18F;
             }
         });
         FxState.FORMS.forEach((id, type) -> {
@@ -77,13 +88,14 @@ public class Forms {
             e.setCanceled(true);
             return;
         }
-        var c = FxState.CASTERS.get(p.getId());
-        if (c != null && c.flying) {
+        float[] t = TILT.get(p.getId());
+        float tilt = t == null ? 0 : t[0] + (t[1] - t[0]) * pt;
+        if (tilt > 0.5F) {
             float yaw = p.getViewYRot(pt);
             pose.pushPose();
             pose.translate(0, 0.9, 0);
             pose.mulPose(Axis.YP.rotationDegrees(-yaw));
-            pose.mulPose(Axis.XP.rotationDegrees(Math.max(20, 90 + p.getViewXRot(pt))));
+            pose.mulPose(Axis.XP.rotationDegrees(tilt));
             pose.mulPose(Axis.YP.rotationDegrees(yaw));
             pose.translate(0, -0.9, 0);
             rotated = true;
